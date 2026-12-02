@@ -26,6 +26,20 @@ function num(text) {
 	return Number.isFinite(value) ? value : null;
 }
 
+// Plainer names for variables whose census names are long.
+const VARIABLE_LABELS = {
+	'Occupation|Legislation and Senior Management': 'Management',
+	'Occupation|Business Finance and Administration': 'Business & admin',
+	'Occupation|Natural and Applied Science': 'Sciences',
+	'Occupation|Health Occupations': 'Health',
+	'Occupation|Education Law, Community, and Government': 'Education, law & government',
+	'Occupation|Arts Culture and Sport': 'Art & culture',
+	'Occupation|Sales and Services': 'Sales & service',
+	'Occupation|Trades and Transport': 'Trades & transport',
+	'Occupation|Natural resources and Agriculture': 'Natural resources',
+	'Occupation|Manufacturing and Utilities': 'Manufacturing'
+};
+
 const slug = (text) =>
 	String(text ?? '')
 		.toLowerCase()
@@ -118,6 +132,24 @@ for (const row of cityRows) {
 	}
 }
 
+// Population growth, in percent, from the first census with usable downtown
+// figures to the latest, stored on each downtown's latest-census profile under
+// `variableKey('Growth', 'Population growth')` so it can be plotted and
+// correlated like any census variable. Only downtowns whose earliest census
+// areas stayed within the downtown have a first figure; the rest have none.
+const GROWTH = variableKey('Growth', 'Population growth');
+
+for (const city of CITIES) {
+	const before = city.downtownYears.includes(CENSUS_YEARS[0])
+		? city.downtown[CENSUS_YEARS[0]][POPULATION]?.value
+		: null;
+	const after = city.downtown[LATEST_YEAR][POPULATION]?.value;
+	city.downtown[LATEST_YEAR][GROWTH] = {
+		value: before > 0 && after != null ? (after / before - 1) * 100 : null,
+		percent: null
+	};
+}
+
 // Comparability caveats by indicator, from setting the two censuses'
 // definitions side by side (coreVariables.csv).
 const INDICATOR_NOTES = {
@@ -126,7 +158,7 @@ const INDICATOR_NOTES = {
 	'Commute Duration':
 		'Among people who travel to work. The 2021 Census was taken in May 2021, during the COVID-19 pandemic.',
 	Occupation:
-		'Occupation groups changed between censuses: 2021 uses NOC 2021, which moved middle managers out of “management” into the fields they manage, so management in particular does not compare with 2001.',
+		'The census counts people where they live, not where they work, so this describes who lives downtown rather than downtown jobs. Occupation groups also changed between censuses: 2021 uses NOC 2021, which moved middle managers out of “management” into the fields they manage, so management in particular does not compare with 2001.',
 	'Generational Status':
 		'2001 counts people aged 15 and over; 2021 counts everyone in private households, so the two years are not strictly comparable.',
 	'Employment Income': 'The 2021 Census asked about income in 2020, the first year of the pandemic.'
@@ -195,10 +227,12 @@ function describeVariable({ indicator, variable_name: name, field }) {
 
 	// "Household Size: 1 person" reads as "1 person" under its indicator.
 	const prefix = `${indicator}: `;
+	const plain = VARIABLE_LABELS[key];
 	return {
 		key: `${slug(indicator)}--${slug(name)}`,
-		label: name.startsWith(prefix) ? name.slice(prefix.length) : name,
-		title: name,
+		label: plain ?? (name.startsWith(prefix) ? name.slice(prefix.length) : name),
+		title: plain ? `${indicator}: ${plain}` : name,
+		variableName: name,
 		indicator,
 		get: (profile) => profile?.[key]?.[field] ?? null,
 		definition: defineMeasure(indicator, [name]),

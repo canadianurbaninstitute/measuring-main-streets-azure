@@ -4,8 +4,10 @@
      show that year alone. Shared by every swarm module in the Core Report. -->
 
 <script>
-	import { CITIES, missingDowntowns, yearsWithData } from '../coreCensus.js';
+	import { yearsWithData } from '../coreCensus.js';
+	import { GROUPINGS } from '../coreMetrics.js';
 	import Beeswarm from './Beeswarm.svelte';
+	import CoreCompare from './CoreCompare.svelte';
 	import PlayControl from './PlayControl.svelte';
 
 	/**
@@ -13,12 +15,23 @@
 	 *   measure       - { get, format, scale, zeroFloor, unit?, nominalDollars? };
 	 *                   `get` reads one census-year profile
 	 *   accent        - CSS colour for the play button and active year
+	 *   cities        - the downtowns to plot (all, or the case study cities)
+	 *   grouping      - how dots are coloured and averaged
+	 *   featured      - optional Set of case study city keys, drawn as stars
+	 *   averageCities - the downtowns the averages (and the axis) cover, when that is more than
+	 *                   the ones drawn, so toggling which are drawn changes neither
+	 *   compareCities - the case study cities the accordion under the chart compares against
 	 *   kinds         - { core, region }: which kinds of dot to draw
 	 *   selectedCity  - bindable city key, shared with the other modules
 	 */
 	let {
 		measure,
 		accent = 'var(--brandPurple)',
+		cities = [],
+		grouping = GROUPINGS[0],
+		featured = null,
+		averageCities = null,
+		compareCities = [],
 		kinds = { core: true, region: true },
 		selectedCity = $bindable(null)
 	} = $props();
@@ -46,12 +59,14 @@
 	// changed rather than the axis rescaling under it.
 	const domain = $derived.by(() => {
 		const inRange = years.filter((yr) => yr >= from && yr <= to);
-		const values = CITIES.flatMap((city) =>
-			inRange.flatMap((yr) => [
-				kinds.core ? measure.get(city.downtown[yr]) : null,
-				kinds.region ? measure.get(city.cma[yr]) : null
-			])
-		).filter((v) => v != null && Number.isFinite(v));
+		const values = (averageCities ?? cities)
+			.flatMap((city) =>
+				inRange.flatMap((yr) => [
+					kinds.core ? measure.get(city.downtown[yr]) : null,
+					kinds.region ? measure.get(city.cma[yr]) : null
+				])
+			)
+			.filter((v) => v != null && Number.isFinite(v));
 		return values.length ? [Math.min(...values), Math.max(...values)] : null;
 	});
 
@@ -59,7 +74,9 @@
 	const compareYear = $derived(year !== from ? from : null);
 
 	// Downtowns whose figures for the range's start were left out upstream.
-	const missingAtStart = $derived(years.length > 1 ? missingDowntowns(from).length : 0);
+	const missingAtStart = $derived(
+		years.length > 1 ? cities.filter((city) => !city.downtownYears.includes(from)).length : 0
+	);
 </script>
 
 <div class="time-controls">
@@ -71,7 +88,10 @@
 </div>
 
 <Beeswarm
-	cities={CITIES}
+	{cities}
+	{grouping}
+	{featured}
+	{averageCities}
 	value={(profiles) => measure.get(profiles[year])}
 	compare={compareYear ? (profiles) => measure.get(profiles[compareYear]) : null}
 	compareLabel={String(compareYear ?? '')}
@@ -86,6 +106,10 @@
 	bind:selectedCity
 />
 
+{#if year}
+	<CoreCompare {measure} {year} cities={compareCities} {grouping} bind:selectedCity />
+{/if}
+
 {#if years.length > 1 || measure.nominalDollars}
 	<p class="note">
 		{#if years.length > 1}
@@ -94,7 +118,7 @@
 			some regional change is territory added over time; a region that did not exist in
 			{from} appears only later.
 			{#if missingAtStart}
-				{missingAtStart} of {CITIES.length} downtowns appear only from a later census: their
+				{missingAtStart} of {cities.length} downtowns appear only from a later census: their
 				{from} figures cover far more than the downtown, because that census's areas spill past the boundary.
 			{/if}
 		{/if}

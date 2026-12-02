@@ -1,16 +1,17 @@
 <!-- Plots every downtown core against any two measures, sized by
-     population and coloured by downtown size, with a plain-language read on how
-     tightly the pairing actually holds. -->
+     population and coloured by downtown size, with a plain-language read (Spearman rank
+     correlation) on how tightly the pairing actually holds. -->
 
 <script>
 	import {
-		SIZE_COLOR,
-		SIZE_OF,
-		correlation,
+		GROUPINGS,
+		STAR_POINTS,
 		correlationLabel,
 		format,
+		groupColor,
 		logTicks,
-		population
+		population,
+		spearman
 	} from '../coreMetrics.js';
 
 	/**
@@ -18,9 +19,18 @@
 	 *   cities       - rows from coreCensus, each core a single census-year profile
 	 *   xMetric      - metric definition for the horizontal axis
 	 *   yMetric      - metric definition for the vertical axis
+	 *   grouping     - how bubbles are coloured
+	 *   featured     - optional Set of case study city keys, drawn as labelled stars
 	 *   selectedCity - bindable city key; clicking a bubble isolates that city
 	 */
-	let { cities = [], xMetric, yMetric, selectedCity = $bindable(null) } = $props();
+	let {
+		cities = [],
+		xMetric,
+		yMetric,
+		grouping = GROUPINGS[0],
+		featured = null,
+		selectedCity = $bindable(null)
+	} = $props();
 
 	let width = $state(900);
 	let hovered = $state(null);
@@ -37,8 +47,8 @@
 				return {
 					key: city.key,
 					name: city.name,
-					sizeGroup: SIZE_OF[city.key],
-					color: SIZE_COLOR[SIZE_OF[city.key]],
+					color: groupColor(grouping, city.key),
+					featured: !!featured && featured.has(city.key),
 					x: xMetric.get(profile),
 					y: yMetric.get(profile),
 					population: population(profile) ?? 0
@@ -64,14 +74,21 @@
 
 		const [tx, untx] = axisTransform(xMetric.scale);
 		const [ty, unty] = axisTransform(yMetric.scale);
+		// Pad each axis by a share of its span, so negative values (growth) still fit.
 		const xValues = rows.map((r) => tx(r.x));
-		const xLo = Math.min(...xValues);
-		const xHi = Math.max(...xValues) * 1.03;
+		const xMin = Math.min(...xValues);
+		const xMax = Math.max(...xValues);
+		const xPad = (xMax - xMin) * 0.03;
+		const xLo = xMin - xPad;
+		const xHi = xMax + xPad;
 		const xSpan = xHi - xLo || 1;
 
 		const yValues = rows.map((r) => ty(r.y));
-		const yLo = yMetric.format === 'pct' ? 0 : Math.min(...yValues) * 0.92;
-		const yHi = Math.max(...yValues) * 1.08;
+		const yMin = Math.min(...yValues);
+		const yMax = Math.max(...yValues);
+		const yPad = (yMax - yMin) * 0.07;
+		const yLo = yMetric.zeroFloor ? 0 : yMin - yPad;
+		const yHi = yMax + yPad;
 		const ySpan = yHi - yLo || 1;
 
 		const maxPopulation = Math.max(...rows.map((r) => r.population));
@@ -119,7 +136,7 @@
 	);
 
 	const r = $derived(
-		correlation(
+		spearman(
 			rows.map((d) => d.x),
 			rows.map((d) => d.y)
 		)
@@ -140,7 +157,8 @@
 		{#if r == null}
 			across the {rows.length} cores
 		{:else}
-			r = {r.toFixed(2)} across the {rows.length} cores
+			<abbr title="Spearman rank correlation: do the two rise together, however far?">ρ</abbr>
+			= {r.toFixed(2)} across the {rows.length} cores
 		{/if}
 	</span>
 </div>
@@ -180,17 +198,30 @@
 					)}, {yMetric.label} {format(dot.y, yMetric.format)}"
 					style:left="{dot.cx}px"
 					style:top="{dot.cy}px"
-					style:width="{dot.radius}px"
-					style:height="{dot.radius}px"
-					style:background={dot.color}
-					style:opacity={dimmed ? 0.16 : 0.82}
+					style:width="{dot.featured ? dot.radius + 9 : dot.radius}px"
+					style:height="{dot.featured ? dot.radius + 9 : dot.radius}px"
+					style:background={dot.featured ? 'transparent' : dot.color}
+					class:is-star={dot.featured}
+					style:opacity={dimmed ? 0.16 : 0.9}
 					onclick={() => toggleCity(dot.key)}
 					onmouseenter={() => (hovered = dot.key)}
 					onmouseleave={() => (hovered = null)}
 					onfocus={() => (hovered = dot.key)}
 					onblur={() => (hovered = null)}
-				></button>
-				{#if labelled.has(dot.key) || dot.key === selectedCity}
+				>
+					{#if dot.featured}
+						<svg viewBox="0 0 24 24" aria-hidden="true">
+							<polygon
+								points={STAR_POINTS}
+								fill={dot.color}
+								stroke="rgba(255, 255, 255, 0.8)"
+								stroke-width="1.6"
+								stroke-linejoin="round"
+							/>
+						</svg>
+					{/if}
+				</button>
+				{#if labelled.has(dot.key) || dot.featured || dot.key === selectedCity}
 					<div
 						class="bubble-label"
 						style:left="{dot.cx}px"
@@ -305,6 +336,26 @@
 		transform: translate(-50%, -50%);
 		cursor: pointer;
 		transition: 0.2s;
+	}
+
+	/* A case study city: the bubble's circle gives way to a star. */
+	.bubble.is-star {
+		border: none;
+		border-radius: 0;
+		z-index: 10;
+	}
+
+	.bubble.is-star svg {
+		display: block;
+		width: 100%;
+		height: 100%;
+		overflow: visible;
+		filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.4));
+	}
+
+	.bubble.is-star:hover svg polygon,
+	.bubble.is-star:focus-visible svg polygon {
+		stroke: #fff;
 	}
 
 	.bubble:hover,

@@ -2,7 +2,14 @@
 // colouring, the measures that can be plotted, value formatting, and the
 // beeswarm packer the swarm modules share.
 
-import { CITIES, LATEST_YEAR, defineMeasure, variableKey } from './coreCensus.js';
+import {
+	CENSUS_YEARS,
+	CITIES,
+	LATEST_YEAR,
+	THEMES,
+	defineMeasure,
+	variableKey
+} from './coreCensus.js';
 
 const isValue = (v) => v != null && Number.isFinite(v);
 
@@ -12,7 +19,8 @@ const isValue = (v) => v != null && Number.isFinite(v);
  */
 const count = (indicator, variable) =>
 	Object.assign((profile) => profile?.[variableKey(indicator, variable)]?.value ?? null, {
-		definition: defineMeasure(indicator, [variable])
+		definition: defineMeasure(indicator, [variable]),
+		sources: [variableKey(indicator, variable)]
 	});
 
 /**
@@ -25,7 +33,11 @@ const share = (indicator, ...variables) =>
 			const parts = variables.map((v) => profile?.[variableKey(indicator, v)]?.percent);
 			return parts.every(isValue) ? parts.reduce((a, b) => a + b, 0) : null;
 		},
-		{ definition: defineMeasure(indicator, variables) }
+		{
+			definition: defineMeasure(indicator, variables),
+			// A share of a single variable duplicates that variable's own entry.
+			sources: variables.length === 1 ? [variableKey(indicator, variables[0])] : []
+		}
 	);
 
 export const population = count('Population', 'Population');
@@ -75,24 +87,149 @@ export const SIZE_LEGEND = SIZE_ORDER.map((key) => ({
 	color: SIZE_COLOR[key]
 }));
 
+// Fallback for a city without a group, so its dot still draws.
+const FALLBACK_COLOR = '#7d97a5';
+
+/**
+ * The twenty case study cities: the first fifteen downtowns the report
+ * covered, plus Wood Buffalo, Prince George, Charlottetown, Whitehorse and
+ * North Bay. The explorer can show these alone or all downtowns.
+ */
+export const CASE_STUDY_KEYS = new Set([
+	'stjohns',
+	'halifax',
+	'moncton',
+	'montreal',
+	'ottawa',
+	'gatineau',
+	'toronto',
+	'hamilton',
+	'london',
+	'winnipeg',
+	'saskatoon',
+	'lethbridge',
+	'calgary',
+	'edmonton',
+	'vancouver',
+	'woodbuffalo',
+	'princegeorge',
+	'charlottetown',
+	'whitehorse',
+	'northbay'
+]);
+
+/** The case study cities' rows, whichever downtowns are on show. */
+export const CASE_STUDY_CITIES = CITIES.filter((city) => CASE_STUDY_KEYS.has(city.key));
+
+/**
+ * A five-pointed star as SVG polygon points in a 24 × 24 box, the mark for a
+ * case study city wherever dots are drawn.
+ */
+export const STAR_POINTS = Array.from({ length: 10 }, (_, i) => {
+	const radius = i % 2 ? 4.9 : 11.6;
+	const angle = (Math.PI / 5) * i - Math.PI / 2;
+	return `${(12 + radius * Math.cos(angle)).toFixed(2)},${(12.6 + radius * Math.sin(angle)).toFixed(2)}`;
+}).join(' ');
+
+export const SCOPES = [
+	{ key: 'all', label: 'All downtowns', includes: () => true },
+	{ key: 'case', label: 'Case study cities', includes: (city) => CASE_STUDY_KEYS.has(city.key) }
+];
+
+// Growth is the change in downtown residents between the first census with
+// usable downtown figures and the latest. Only downtowns whose earliest census
+// areas stayed within the downtown have a first figure; the rest have no growth.
+const BASE_YEAR = CENSUS_YEARS[0];
+
+export const growth = count('Growth', 'Population growth');
+
+/** Population change in the downtown, in percent, from the first census to the latest. */
+export const GROWTH_OF = Object.fromEntries(
+	CITIES.map((city) => [city.key, growth(city.downtown[LATEST_YEAR])])
+);
+
+// Percent change at which each faster group starts. The bands split the
+// downtowns with figures roughly evenly, and read naturally: shrinking, then
+// up to 15% (under 1% a year), up to 40%, and beyond.
+const GROWTH_BREAKS = [0, 15, 40];
+
+export const GROWTH_LEGEND = [
+	{ key: 'shrinking', label: 'Shrinking', range: 'below 0%', color: 'var(--brandPink)' },
+	{
+		key: 'slow',
+		label: 'Slow growth',
+		range: `0–${GROWTH_BREAKS[1]}%`,
+		color: 'var(--brandLightBlue)'
+	},
+	{
+		key: 'moderate',
+		label: 'Moderate growth',
+		range: `${GROWTH_BREAKS[1]}–${GROWTH_BREAKS[2]}%`,
+		color: 'var(--brandDarkGreen)'
+	},
+	{
+		key: 'fast',
+		label: 'Fast growth',
+		range: `${GROWTH_BREAKS[2]}%+`,
+		color: 'var(--brandOrange)'
+	},
+	{ key: 'unknown', label: `No ${BASE_YEAR} figures`, range: '', color: FALLBACK_COLOR }
+];
+
+function growthGroupOf(city) {
+	const growth = GROWTH_OF[city.key];
+	if (growth == null) return 'unknown';
+	return GROWTH_LEGEND[GROWTH_BREAKS.filter((b) => growth >= b).length].key;
+}
+
+/**
+ * Ways to colour and average the downtowns. `of` maps a city key to its group
+ * key; `groups` lists the groups in display order.
+ */
+export const GROUPINGS = [
+	{
+		key: 'size',
+		label: 'Size',
+		title: 'Coloured by downtown residents',
+		colourBy: 'downtown size',
+		groups: SIZE_LEGEND,
+		of: SIZE_OF
+	},
+	{
+		key: 'growth',
+		label: 'Growth',
+		title: `Coloured by downtown growth, ${BASE_YEAR}–${LATEST_YEAR}`,
+		colourBy: `population growth since ${BASE_YEAR}`,
+		groups: GROWTH_LEGEND,
+		of: Object.fromEntries(CITIES.map((city) => [city.key, growthGroupOf(city)]))
+	}
+];
+
+/** The colour a city's dot takes under a grouping. */
+export function groupColor(grouping, cityKey) {
+	return grouping.groups.find((g) => g.key === grouping.of[cityKey])?.color ?? FALLBACK_COLOR;
+}
+
 /** Formats a value for display. `null`/`NaN` render as an em dash. */
 export function format(value, kind) {
 	if (value == null || isNaN(value)) return '—';
 	if (kind === 'money') return '$' + Math.round(value).toLocaleString('en-CA');
 	if (kind === 'int') return Math.round(value).toLocaleString('en-CA');
 	if (kind === 'pct') return value.toFixed(1) + '%';
+	if (kind === 'change') return (value > 0 ? '+' : '') + value.toFixed(1) + '%';
 	if (kind === 'dec') return value.toFixed(1);
 	return String(value);
 }
 
 /**
- * The measures offered in module 01 (spread) and module 02 (relationship),
- * each read off one census-year profile. Shares are of the indicator's total
+ * The headline measures offered first in the relationship chart, each read
+ * off one census-year profile. Shares are of the indicator's total
  * (households, dwellings, commuters, people).
  */
 export const METRICS = [
 	{
 		key: 'density',
+		calculated: true,
 		label: 'Density',
 		note: 'People per km²: census population divided by area. Downtown area is measured from the downtown boundary, so only downtowns with a mapped boundary have a density; region area is Statistics Canada’s 2021 land area, so regions have no 2001 density, and the boundary file does not yet include Ottawa–Gatineau.',
 		get: count('Density', 'Population density'),
@@ -100,6 +237,16 @@ export const METRICS = [
 		format: 'int',
 		scale: 'sqrt',
 		unit: '/km²',
+		zeroFloor: false
+	},
+	{
+		key: 'growth',
+		label: 'Population growth',
+		note: `Change in downtown residents from the ${BASE_YEAR} Census to the ${LATEST_YEAR} Census. Only downtowns whose ${BASE_YEAR} census areas stayed within the downtown have a figure.`,
+		get: growth,
+		definition: defineMeasure('Population', ['Population']),
+		format: 'change',
+		scale: 'lin',
 		zeroFloor: false
 	},
 	{
@@ -122,6 +269,7 @@ export const METRICS = [
 	{ key: 'rented', label: 'Renters', get: share('Dwelling Tenure', 'Renter') },
 	{
 		key: 'carfree',
+		calculated: true,
 		label: 'Car-free commuting',
 		get: share('Commute Mode', 'Public Transit', 'Walk', 'Bike')
 	},
@@ -138,11 +286,13 @@ export const METRICS = [
 	},
 	{
 		key: 'movers',
+		calculated: true,
 		label: 'Moved in last 5 years',
 		get: share('Mobility', 'Non migrants', 'Internal migrants', 'External migrants')
 	},
 	{
 		key: 'youngAdults',
+		calculated: true,
 		label: 'Aged 25 to 34',
 		get: share('Age', 'Age 25 to 29', 'Age 30 to 34')
 	},
@@ -153,6 +303,7 @@ export const METRICS = [
 	},
 	{
 		key: 'apartments',
+		calculated: true,
 		label: 'Apartments',
 		get: share(
 			'Dwelling Type',
@@ -173,35 +324,50 @@ export const METRICS = [
 	...metric
 }));
 
-/** The occupation groups offered in module 03, as shares of all occupations. */
-export const OCCUPATIONS = [
-	['management', 'Management', 'Legislation and Senior Management'],
-	['business', 'Business & admin', 'Business Finance and Administration'],
-	['sciences', 'Sciences', 'Natural and Applied Science'],
-	['health', 'Health', 'Health Occupations'],
-	['social', 'Education, law & government', 'Education Law, Community, and Government'],
-	['arts', 'Art & culture', 'Arts Culture and Sport'],
-	['sales', 'Sales & service', 'Sales and Services'],
-	['trades', 'Trades & transport', 'Trades and Transport'],
-	['primary', 'Natural resources', 'Natural resources and Agriculture'],
-	['manufacturing', 'Manufacturing', 'Manufacturing and Utilities']
-].map(([key, label, variable]) => {
-	const get = share('Occupation', variable);
-	return {
-		key,
-		label,
-		get,
-		definition: get.definition,
-		format: 'pct',
-		scale: 'lin',
-		zeroFloor: true
-	};
-});
+/**
+ * The headline measures that are worked out from census data rather than read
+ * off as one variable: density (people over boundary area) and the shares that
+ * add several variables together. Module 03's picker offers these alongside
+ * the census variables.
+ */
+export const CALCULATED = METRICS.filter((metric) => metric.calculated);
 
-// Fallback for a city without a size group, so its dot still draws.
-const FALLBACK_COLOR = '#7d97a5';
+/**
+ * Every measure the relationship scatter can plot, in groups for its pickers:
+ * the headline measures above, then every other census variable with downtown
+ * values in the latest census, under its indicator. A census variable that a
+ * headline measure already reads on its own is left out of its own group.
+ */
+const headlineSources = new Set(METRICS.flatMap((metric) => metric.get.sources ?? []));
 
-const SCALES = {
+const hasLatestValues = (get) => CITIES.some((city) => get(city.downtown[LATEST_YEAR]) != null);
+
+/** "Commute Mode: Car", but not "Age: Age 25 to 29". */
+function fullLabel(variable) {
+	return variable.label.toLowerCase().includes(variable.indicator.toLowerCase())
+		? variable.label
+		: `${variable.indicator}: ${variable.label}`;
+}
+
+export const MEASURE_GROUPS = [
+	{ key: 'headline', label: 'Headline measures', measures: METRICS },
+	...THEMES.flatMap((theme) =>
+		theme.indicators.map((indicator) => ({
+			key: indicator.key,
+			label: `${theme.label} · ${indicator.label}`,
+			measures: indicator.variables
+				.filter(
+					(v) => !headlineSources.has(variableKey(v.indicator, v.variableName)) && hasLatestValues(v.get)
+				)
+				.map((v) => ({ ...v, short: v.label, label: fullLabel(v) }))
+		}))
+	)
+].filter((group) => group.measures.length);
+
+/** All the scatter's measures, flat. */
+export const MEASURES = MEASURE_GROUPS.flatMap((group) => group.measures);
+
+export const SCALES = {
 	lin: { to: (v) => v, from: (t) => t },
 	sqrt: { to: (v) => Math.sqrt(Math.max(v, 0)), from: (t) => t * t },
 	log: { to: (v) => Math.log10(Math.max(v, 1)), from: (t) => Math.pow(10, t) }
@@ -245,6 +411,12 @@ export function logTicks(lo, hi) {
  * @param {(m: any) => number} [options.compare] reads a comparison value (e.g. an earlier
  *        census year); each dot then carries `compareX`
  * @param {{ core: boolean, region: boolean }} [options.kinds] which kinds of dot to draw
+ * @param {typeof GROUPINGS[number]} [options.grouping] how dots are coloured and averaged
+ * @param {any[] | null} [options.averageCities] the downtowns the averages are taken over,
+ *        when that is more than the ones drawn (defaults to `cities`)
+ * @param {Set<string> | null} [options.featured] case study city keys; each dot carries
+ *        `featured` and is drawn as a star (a shared region is featured if any of its
+ *        downtowns is)
  */
 export function packSwarm({
 	cities,
@@ -254,7 +426,10 @@ export function packSwarm({
 	zeroFloor = false,
 	domain = null,
 	compare = null,
-	kinds = { core: true, region: true }
+	kinds = { core: true, region: true },
+	grouping = GROUPINGS[0],
+	featured = null,
+	averageCities = null
 }) {
 	const padLeft = 48;
 	const padRight = 48;
@@ -263,8 +438,9 @@ export function packSwarm({
 	const items = [];
 	const regions = new Map();
 	for (const city of cities) {
-		const sizeGroup = SIZE_OF[city.key];
-		const color = SIZE_COLOR[sizeGroup] ?? FALLBACK_COLOR;
+		const groupKey = grouping.of[city.key];
+		const group = grouping.groups.find((g) => g.key === groupKey);
+		const color = group?.color ?? FALLBACK_COLOR;
 		const coreValue = kinds.core ? value(city.downtown) : null;
 		if (isValue(coreValue)) {
 			items.push({
@@ -272,6 +448,7 @@ export function packSwarm({
 				key: `core-${city.key}`,
 				cityKeys: [city.key],
 				name: city.name,
+				groupLabel: group?.label ?? null,
 				color,
 				kind: 'core',
 				value: coreValue,
@@ -300,6 +477,9 @@ export function packSwarm({
 		regions.set(city.cmaKey, region);
 		items.push(region);
 	}
+
+	for (const item of items)
+		item.featured = !!featured && item.cityKeys.some((k) => featured.has(k));
 
 	const values = domain ?? items.map((d) => d.value);
 	const lo = zeroFloor ? 0 : values.length ? Math.min(...values) : 0;
@@ -335,10 +515,31 @@ export function packSwarm({
 	}
 
 	const mean = (list) => (list.length ? list.reduce((a, b) => a + b, 0) / list.length : null);
-	const average = mean(cities.map((c) => value(c.downtown)).filter(isValue));
+	// Averages cover the full group even when only some downtowns are drawn.
+	const averaged = averageCities ?? cities;
+	const average = mean(averaged.map((c) => value(c.downtown)).filter(isValue));
 	const compareAverage = compare
-		? mean(cities.map((c) => compare(c.downtown)).filter(isValue))
+		? mean(averaged.map((c) => compare(c.downtown)).filter(isValue))
 		: null;
+
+	// The core average within each group, so groups can be read against each other.
+	const groupAverages = grouping.groups
+		.map((group) => {
+			const values = averaged
+				.filter((c) => grouping.of[c.key] === group.key)
+				.map((c) => value(c.downtown))
+				.filter(isValue);
+			const groupAverage = mean(values);
+			return {
+				key: group.key,
+				label: group.label,
+				color: group.color,
+				count: values.length,
+				average: groupAverage,
+				x: groupAverage == null ? null : toX(groupAverage)
+			};
+		})
+		.filter((group) => group.count > 0);
 
 	// Linear ticks are rounded to as few significant figures as keep them
 	// distinct (9,253 → 9,300), then placed at their rounded value so they stay
@@ -367,7 +568,8 @@ export function packSwarm({
 		average,
 		averageX: average == null ? null : toX(average),
 		compareAverage,
-		compareAverageX: compareAverage == null ? null : toX(compareAverage)
+		compareAverageX: compareAverage == null ? null : toX(compareAverage),
+		groupAverages
 	};
 }
 
@@ -392,6 +594,29 @@ export function correlation(xs, ys) {
 	}
 	if (sxx === 0 || syy === 0) return null;
 	return sxy / Math.sqrt(sxx * syy);
+}
+
+/** Ranks 1…n, with tied values sharing the average of the ranks they span. */
+export function ranks(values) {
+	const order = Array.from(values.keys()).sort((a, b) => values[a] - values[b]);
+	const out = new Array(values.length);
+	for (let i = 0; i < order.length; ) {
+		let j = i;
+		while (j + 1 < order.length && values[order[j + 1]] === values[order[i]]) j++;
+		const rank = (i + j) / 2 + 1;
+		for (let k = i; k <= j; k++) out[order[k]] = rank;
+		i = j + 1;
+	}
+	return out;
+}
+
+/**
+ * Spearman rank correlation: Pearson's r on the ranks. It asks "when one goes
+ * up, does the other tend to?" without caring how far, so a handful of huge
+ * downtowns or runaway growth rates can't drive the answer.
+ */
+export function spearman(xs, ys) {
+	return xs.length < 3 ? null : correlation(ranks(xs), ranks(ys));
 }
 
 /** Plain-language reading of a correlation coefficient. */

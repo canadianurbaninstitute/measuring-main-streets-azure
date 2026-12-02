@@ -6,44 +6,135 @@
 	import '../styles.css';
 	import ChipGroup from './components/ChipGroup.svelte';
 	import CoreScatter from './components/CoreScatter.svelte';
+	import GrowthLinks from './components/GrowthLinks.svelte';
 	import KindToggle from './components/KindToggle.svelte';
 	import MeasureInfo from './components/MeasureInfo.svelte';
+	import MeasurePicker from './components/MeasurePicker.svelte';
+	import SimilarDowntowns from './components/SimilarDowntowns.svelte';
+	import SimilarityMap from './components/SimilarityMap.svelte';
 	import TimeSwarm from './components/TimeSwarm.svelte';
+	import ViewControls from './components/ViewControls.svelte';
+	import { GROWTH, MIN_PAIR, growthLinks, measureTable, profileMap } from './coreAnalysis.js';
 	import { CENSUS_YEARS, CITIES, LATEST_YEAR, THEMES, yearsWithData } from './coreCensus.js';
-	import { METRICS, OCCUPATIONS, SIZE_LEGEND } from './coreMetrics.js';
+	import {
+		CASE_STUDY_CITIES,
+		CASE_STUDY_KEYS,
+		GROUPINGS,
+		GROWTH_OF,
+		MEASURES,
+		CALCULATED,
+		MEASURE_GROUPS,
+		SCOPES,
+		SIZE_COLOR,
+		SIZE_LABEL,
+		SIZE_OF,
+		SIZE_ORDER,
+	} from './coreMetrics.js';
 
-	// One selection is shared by every module, so isolating a city in the
-	// spread also isolates it in the scatter and the other swarms.
+	// One selection is shared by every module, so isolating a city in one swarm
+	// also isolates it in the scatter and the other swarms.
 	let selectedCity = $state(null);
 
 	// Core and region dots can be switched off to thin out busy swarms; the
 	// choice applies to every swarm, like the followed downtown.
 	let kinds = $state({ core: true, region: true });
 
+	// Each chart that filters or colours downtowns has its own "Show" and "Group by":
+	// every downtown or just the case study cities, and what colours the dots (and
+	// splits the average bars): downtown size or population growth. The map (03)
+	// opens coloured by growth, the others by size.
+	let swarmScopeKey = $state('case');
+	let scatterScopeKey = $state('case');
+	let swarmGroupingKey = $state('size');
+	let scatterGroupingKey = $state('size');
+	let mapGroupingKey = $state('growth');
+
+	const groupingFor = (key) => GROUPINGS.find((g) => g.key === key) ?? GROUPINGS[0];
+	const swarmGrouping = $derived(groupingFor(swarmGroupingKey));
+	const scatterGrouping = $derived(groupingFor(scatterGroupingKey));
+	const mapGrouping = $derived(groupingFor(mapGroupingKey));
+
+	// The downtowns a chart draws: its scope, plus the followed downtown if that
+	// is outside it, so following one never leaves the chart without it.
+	function drawn(scopeKey) {
+		const scope = SCOPES.find((s) => s.key === scopeKey) ?? SCOPES[0];
+		const base = CITIES.filter(scope.includes);
+		const followed =
+			selectedCity && !base.some((c) => c.key === selectedCity)
+				? CITIES.find((c) => c.key === selectedCity)
+				: null;
+		return followed ? [...base, followed] : base;
+	}
+	const swarmCities = $derived(drawn(swarmScopeKey));
+	const scatterCities = $derived(drawn(scatterScopeKey));
+
+	// The case study cities are drawn as stars everywhere, so they stand out among
+	// all the downtowns and are recognisable when shown alone.
+	const featured = CASE_STUDY_KEYS;
+
 	// Defaults use measures every downtown has (density covers only those with
 	// a mapped boundary so far).
-	let spreadMetric = $state('rented');
 	let xMetric = $state('population');
 	let yMetric = $state('carfree');
-	let occupation = $state('business');
 
-	const metricOptions = METRICS.map((m) => ({ key: m.key, label: m.label }));
-
-	const spread = $derived(METRICS.find((m) => m.key === spreadMetric) ?? METRICS[0]);
-	const x = $derived(METRICS.find((m) => m.key === xMetric) ?? METRICS[0]);
-	const y = $derived(METRICS.find((m) => m.key === yMetric) ?? METRICS[1]);
-	const workforce = $derived(OCCUPATIONS.find((o) => o.key === occupation) ?? OCCUPATIONS[0]);
+	const x = $derived(MEASURES.find((m) => m.key === xMetric) ?? MEASURES[0]);
+	const y = $derived(MEASURES.find((m) => m.key === yMetric) ?? MEASURES[1]);
 
 	// The scatter compares cores in the latest census only.
-	const latestCities = CITIES.map((city) => ({
-		...city,
-		downtown: city.downtown[LATEST_YEAR],
-		cma: city.cma[LATEST_YEAR]
-	}));
+	const latestCities = $derived(
+		scatterCities.map((city) => ({
+			...city,
+			downtown: city.downtown[LATEST_YEAR],
+			cma: city.cma[LATEST_YEAR]
+		}))
+	);
 
-	// 04 · The change offers every census variable that has downtown values in
-	// at least two census years (commute times, for one, start in 2021).
-	const changeThemes = THEMES.map((theme) => ({
+	// 02 compares every downtown on the measures lined up across all of them.
+	const matchTable = measureTable(CITIES);
+
+	// 03's map is fitted on, and always shows, every downtown.
+	const profile = profileMap(CITIES);
+	const allKeys = new Set(CITIES.map((city) => city.key));
+
+	// 01 always reads all the downtowns: the 20 case study
+	// cities are too few to rank measures, let alone cut by size. It can also be
+	// read within one size group.
+	let growthView = $state('all');
+	let hideOverlap = $state(true);
+
+	const sizeName = (key) => SIZE_LABEL[key].replace(' downtown', '');
+	const viewOptions = [
+		{ key: 'all', label: 'All sizes' },
+		...SIZE_ORDER.map((key) => ({ key, label: sizeName(key) }))
+	];
+
+	const allLinks = growthLinks(measureTable(CITIES));
+	const growthCount = CITIES.filter((city) => GROWTH_OF[city.key] != null).length;
+
+	const bySize = SIZE_ORDER.map((key) => {
+		const cities = CITIES.filter((city) => SIZE_OF[city.key] === key);
+		return {
+			key,
+			label: sizeName(key),
+			color: SIZE_COLOR[key],
+			total: cities.length,
+			growthN: cities.filter((city) => GROWTH_OF[city.key] != null).length,
+			links: growthLinks(measureTable(cities))
+		};
+	});
+
+	const sizeGroup = $derived(bySize.find((group) => group.key === growthView) ?? null);
+
+	// Clicking a bar plots that measure against growth in 05.
+	function plot(xMeasure, yMeasure) {
+		xMetric = xMeasure.key;
+		yMetric = yMeasure.key;
+		document.getElementById('relationship')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+	}
+
+	// 04 · Every census measure offers every census variable that has downtown
+	// values in at least two census years (commute times, for one, start in 2021).
+	const censusThemes = THEMES.map((theme) => ({
 		...theme,
 		indicators: theme.indicators
 			.map((indicator) => ({
@@ -52,6 +143,32 @@
 			}))
 			.filter((indicator) => indicator.variables.length)
 	})).filter((theme) => theme.indicators.length);
+
+	// Calculated measures (density, car-free commuting…) sit after the census
+	// variables as one more row of pills, each its own single-variable indicator.
+	const calculatedTheme = {
+		key: 'calculated',
+		label: 'Calculated',
+		indicators: CALCULATED.filter((metric) => yearsWithData(metric.get).length > 1).map(
+			(metric) => ({
+				key: `calculated--${metric.key}`,
+				label: metric.label,
+				variables: [
+					{ ...metric, key: `calculated--${metric.key}`, title: metric.label, indicator: metric.label }
+				]
+			})
+		)
+	};
+
+	const changeThemes = calculatedTheme.indicators.length
+		? [...censusThemes, calculatedTheme]
+		: censusThemes;
+
+	// "Values are shares of private households by tenure", from the census universe.
+	const shareOf = (measure) =>
+		(measure.definition?.years.at(-1)?.universe ?? measure.indicator)
+			.replace(/^Total\s*-\s*/i, '')
+			.toLowerCase();
 
 	let changeIndicatorKey = $state(changeThemes[0]?.indicators[0]?.key ?? '');
 	let changeVariableKey = $state('');
@@ -74,7 +191,9 @@
 	const selectedName = $derived(CITIES.find((c) => c.key === selectedCity)?.name ?? null);
 
 	// With this many dots, picking a downtown from a list beats hunting for it.
-	const followOptions = [...CITIES].sort((a, b) => a.name.localeCompare(b.name, 'en-CA'));
+	const followOptions = $derived(
+		[...CITIES].sort((a, b) => a.name.localeCompare(b.name, 'en-CA'))
+	);
 </script>
 
 <svelte:head>
@@ -102,13 +221,6 @@
 		</header>
 
 		<div class="legend">
-			<span class="legend-title">Coloured by downtown residents</span>
-			{#each SIZE_LEGEND as size (size.key)}
-				<span class="legend-item">
-					<span class="legend-swatch" style:background={size.color}></span>{size.label}
-					<span class="legend-range">{size.range}</span>
-				</span>
-			{/each}
 			<label class="follow">
 				<span class="legend-title">Follow</span>
 				<select bind:value={selectedCity}>
@@ -137,104 +249,138 @@
 			<CoreMap bind:selectedCity />
 		</section> -->
 
-		<!-- 01 · The spread -->
+		<!-- 01 · What moves with growth -->
 		<section class="module">
-			<div class="module-head">
-				<div>
-					<div class="module-number">01 · The spread</div>
-					<h3 class="module-title">{spread.label}: cores and regions</h3>
-				</div>
-				<KindToggle bind:kinds />
-			</div>
+			<div class="module-number is-yellow">01 · What moves with growth</div>
+			<h3 class="module-title">Which measures track a downtown's growth?</h3>
 			<p class="module-blurb">
-				Every downtown core and every region is placed independently along the axis. Where dots
-				bunch, cities cluster; where they spread, they diverge. The dashed gold line marks the core
-				average. Press play to watch them move between censuses.
+				Each bar shows how closely one census measure moves with a downtown's population growth
+				between {CENSUS_YEARS[0]} and {LATEST_YEAR}, across downtowns. A bar to the right means
+				downtowns where that measure is higher tended to grow more; to the left, less. The longer the
+				bar, the more consistent the pattern, from −1 to +1. This is Spearman rank correlation, which
+				compares how downtowns rank, so a few very large downtowns or runaway growth rates cannot
+				drive the result.
 			</p>
-
-			<div class="controls">
-				<ChipGroup options={metricOptions} bind:selected={spreadMetric} />
-			</div>
-
-			<MeasureInfo measure={spread} />
-
-			<TimeSwarm measure={spread} accent="var(--brandBlue)" {kinds} bind:selectedCity />
-		</section>
-
-		<!-- 02 · The relationship -->
-		<section class="module">
-			<div class="module-number is-green">02 · The relationship</div>
-			<h3 class="module-title">{y.label} against {x.label.toLowerCase()}</h3>
 			<p class="module-blurb">
-				Each bubble is a downtown core in the {LATEST_YEAR} Census, sized by population and coloured
-				by downtown size. Choose any two measures for the axes to hunt for relationships across the
-				{CITIES.length} cores.
-			</p>
-
-			<div class="controls is-stacked">
-				<ChipGroup
-					label="Horizontal"
-					options={metricOptions}
-					bind:selected={xMetric}
-					accent="var(--brandDarkGreen)"
-				/>
-				<ChipGroup
-					label="Vertical"
-					options={metricOptions}
-					bind:selected={yMetric}
-					accent="var(--brandDarkGreen)"
-				/>
-			</div>
-
-			<div class="measure-pair">
-				<MeasureInfo measure={x} prefix="Horizontal" />
-				<MeasureInfo measure={y} prefix="Vertical" />
-			</div>
-
-			<CoreScatter cities={latestCities} xMetric={x} yMetric={y} bind:selectedCity />
-		</section>
-
-		<!-- 03 · The workforce -->
-		<section class="module">
-			<div class="module-head">
-				<div>
-					<div class="module-number is-yellow">03 · The workforce</div>
-					<h3 class="module-title">{workforce.label}: share of employed residents</h3>
-				</div>
-				<KindToggle bind:kinds />
-			</div>
-			<p class="module-blurb">
-				Each downtown core and its region placed by the share of residents working in
-				{workforce.label.toLowerCase()} occupations. The census counts people where they live, not where
-				they work, so this describes who lives downtown rather than downtown jobs.
+				Faded bars are too weak to tell from chance for this many downtowns. Measures that are growth
+				by another name, such as new construction, are hidden by default because they always rank
+				first. A link is a pattern, not proof that one thing causes the other. Click a row to plot it
+				against growth in the relationship chart below.
 			</p>
 
 			<div class="controls">
 				<ChipGroup
-					options={OCCUPATIONS.map((o) => ({ key: o.key, label: o.label }))}
-					bind:selected={occupation}
+					label="Downtowns"
+					options={viewOptions}
+					bind:selected={growthView}
+					accent="var(--brandYellow)"
 				/>
 			</div>
 
-			<MeasureInfo measure={workforce} />
-
-			<TimeSwarm measure={workforce} accent="#8a6d00" {kinds} bind:selectedCity />
+			{#if growthView === 'all'}
+				<p class="view-note">
+					{growthCount} of the {CITIES.length} downtowns have a growth figure, so every number here
+					rests on at most that many.
+				</p>
+				<GrowthLinks
+					links={allLinks}
+					bind:hideOverlap
+					onpick={(measure) => plot(measure, MEASURES.find((m) => m.key === GROWTH))}
+				/>
+			{:else}
+				<p class="view-note">
+					{sizeGroup.growthN} of the {sizeGroup.total}
+					{sizeGroup.label.toLowerCase()} downtowns have a growth figure.
+					{#if sizeGroup.growthN < MIN_PAIR}
+						That is too few to rank measures. A downtown only has a growth figure when its {CENSUS_YEARS[0]}
+						census areas stayed inside the downtown, and most smaller downtowns' did not.
+					{/if}
+				</p>
+				{#if sizeGroup.growthN >= MIN_PAIR}
+					<GrowthLinks
+						links={sizeGroup.links}
+						bind:hideOverlap
+						onpick={(measure) => plot(measure, MEASURES.find((m) => m.key === GROWTH))}
+					/>
+				{/if}
+			{/if}
 		</section>
 
-		<!-- 04 · The change -->
+		<!-- 02 · Downtowns like this one -->
+		<section class="module">
+			<div class="module-number is-pink">02 · Downtowns like this one</div>
+			<h3 class="module-title">Find a downtown's closest matches</h3>
+			<p class="module-blurb">
+				Downtowns are compared on a set of census measures, each put on a common scale so that
+				renters, income and population count equally. The matches are the downtowns with the smallest
+				overall gap.
+			</p>
+
+			<ViewControls
+				groupingKey="size"
+				cities={CITIES}
+				{featured}
+				withScope={false}
+				withGrouping={false}
+			/>
+
+			<SimilarDowntowns
+				cities={CITIES}
+				table={matchTable}
+				links={allLinks}
+				grouping={GROUPINGS[0]}
+				bind:selectedCity
+			/>
+		</section>
+
+		<!-- 03 · A map of downtown character -->
+		<section class="module">
+			<div class="module-number is-purple">03 · A map of downtown character</div>
+			<h3 class="module-title">Where every downtown sits</h3>
+			<p class="module-blurb">
+				Every downtown placed by how its census profile compares with the others: the closer two dots,
+				the more alike the downtowns. All {CITIES.length} downtowns are shown. Click a dot to follow that downtown. Dots are coloured by {mapGrouping.colourBy}
+				and sized by population; stars are case study cities.
+			</p>
+
+			<ViewControls
+				bind:groupingKey={mapGroupingKey}
+				cities={CITIES}
+				{featured}
+				withScope={false}
+			/>
+
+			<SimilarityMap
+				map={profile}
+				shown={allKeys}
+				grouping={mapGrouping}
+				{featured}
+				bind:selectedCity
+			/>
+		</section>
+
+		<!-- 04 · Every census measure -->
 		{#if change}
 			<section class="module">
 				<div class="module-head">
 					<div>
-						<div class="module-number is-purple">04 · Every census measure</div>
+						<div class="module-number">04 · Every census measure</div>
 						<h3 class="module-title">{change.title}: then and now</h3>
 					</div>
 					<KindToggle bind:kinds />
 				</div>
 				<p class="module-blurb">
-					Every census variable sdsc-data carries for both years, beyond the curated measures above.
-					{#if change.format === 'pct'}Values are shares of {change.indicator.toLowerCase()}.{/if}
+					Every census variable sdsc-data carries for both years, plus measures calculated from them.
+					Press play to watch the dots move between censuses.
+					{#if change.format === 'pct'}Values are shares of {shareOf(change)}.{/if}
 				</p>
+
+				<ViewControls
+					bind:scopeKey={swarmScopeKey}
+					bind:groupingKey={swarmGroupingKey}
+					cities={swarmCities}
+					{featured}
+				/>
 
 				<div class="controls is-stacked">
 					<div class="theme-groups">
@@ -257,14 +403,70 @@
 
 				<MeasureInfo measure={change} />
 
-				<TimeSwarm measure={change} {kinds} bind:selectedCity />
+				<TimeSwarm
+					measure={change}
+					cities={swarmCities}
+					grouping={swarmGrouping}
+					{featured}
+					averageCities={CITIES}
+					{kinds}
+					compareCities={CASE_STUDY_CITIES}
+					bind:selectedCity
+				/>
 			</section>
 		{/if}
 
+		<!-- 05 · The relationship -->
+		<section class="module" id="relationship">
+			<div class="module-number is-green">05 · The relationship</div>
+			<h3 class="module-title">{y.label} against {x.label.toLowerCase()}</h3>
+			<p class="module-blurb">
+				Each bubble is a downtown core in the {LATEST_YEAR} Census, sized by population and coloured
+				by {scatterGrouping.colourBy}. Choose any two measures for the axes, from the headline measures to every census variable,
+				to hunt for relationships across the {scatterCities.length} cores.
+			</p>
+
+			<ViewControls
+				bind:scopeKey={scatterScopeKey}
+				bind:groupingKey={scatterGroupingKey}
+				cities={scatterCities}
+				{featured}
+			/>
+
+			<div class="controls is-stacked">
+				<MeasurePicker
+					label="Horizontal"
+					groups={MEASURE_GROUPS}
+					bind:selected={xMetric}
+					accent="var(--brandDarkGreen)"
+				/>
+				<MeasurePicker
+					label="Vertical"
+					groups={MEASURE_GROUPS}
+					bind:selected={yMetric}
+					accent="var(--brandDarkGreen)"
+				/>
+			</div>
+
+			<div class="measure-pair">
+				<MeasureInfo measure={x} prefix="Horizontal" />
+				<MeasureInfo measure={y} prefix="Vertical" />
+			</div>
+
+			<CoreScatter
+				cities={latestCities}
+				xMetric={x}
+				yMetric={y}
+				grouping={scatterGrouping}
+				{featured}
+				bind:selectedCity
+			/>
+		</section>
+
 		<p class="source">
 			Source: Statistics Canada, {CENSUS_YEARS.join(' and ')} Censuses (via CUI
-			<span class="mono">sdsc-data</span>). {CITIES.length} downtowns are shown. Positions encode values,
-			not rank — the report never scores cities against each other.
+			<span class="mono">sdsc-data</span>). {CITIES.length} downtowns are covered. Positions encode
+			values, not rank — the report never scores cities against each other.
 		</p>
 	</div>
 </div>
@@ -356,26 +558,6 @@
 		color: var(--core-text-muted);
 	}
 
-	.legend-item {
-		display: flex;
-		align-items: center;
-		gap: 0.4375rem;
-		font-size: 0.8rem;
-		font-weight: 600;
-		color: var(--core-text-soft);
-	}
-
-	.legend-range {
-		font-weight: 500;
-		color: var(--core-text-muted);
-	}
-
-	.legend-swatch {
-		width: 13px;
-		height: 13px;
-		border-radius: 50%;
-	}
-
 	.follow {
 		display: inline-flex;
 		align-items: center;
@@ -452,6 +634,10 @@
 		color: var(--brandYellow);
 	}
 
+	.module-number.is-pink {
+		color: var(--brandPink);
+	}
+
 	.module-number.is-purple {
 		color: var(--brandPurple);
 	}
@@ -471,6 +657,14 @@
 		color: var(--core-text-body);
 		max-width: 74ch;
 		margin: 0.5rem 0 1.125rem;
+	}
+
+	.view-note {
+		margin: 0 0 1rem;
+		max-width: 74ch;
+		font-size: 0.8rem;
+		line-height: 1.5;
+		color: var(--core-text-muted);
 	}
 
 	.controls {
