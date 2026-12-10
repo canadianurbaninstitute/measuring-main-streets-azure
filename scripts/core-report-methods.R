@@ -14,14 +14,16 @@
 #
 # WHAT IT DOES                                  WHERE IT LIVES ON THE SITE
 #   1. Builds every measure for each downtown   coreCensus.js, coreMetrics.js
-#      (the census variables, plus density,
+#      (the census variables, plus
 #      growth and the calculated shares)
 #   2. Ranks measures by their link to growth,  coreAnalysis.js growthLinks()
-#      for all downtowns, the 20 case study
+#      for all downtowns, the case study
 #      cities, and each size group (the site
 #      always shows the all-downtown ranking)
 #   3. Finds each downtown's closest matches    coreAnalysis.js similarDowntowns()
 #   4. Maps all downtowns by PCA                coreAnalysis.js profileMap()
+#   5. Tests how well the profile predicts      coreAnalysis.js growthModel()
+#      growth (partial least squares)
 #
 # OUTPUT (out_dir, default output/core-report-methods)
 #   measures.csv              every measure, with how it is scaled and whether
@@ -34,6 +36,10 @@
 #   pca_loadings.csv          how strongly each measure pushes along each axis
 #   pca_summary.csv           share of the differences each axis carries
 #   pca_map.png               a picture of the map (if ggplot2 is installed)
+#   pca_by_size_*.csv         the same PCA fitted on each size group alone
+#   growth_model_scores.csv   each downtown's predicted growth rank, and its actual
+#   growth_model_drivers.csv  how strongly each measure pushes the prediction
+#   growth_model_summary.csv  cross-validated fit, by number of components
 #
 # WHERE A METHOD IS A CHOICE, IT IS A PARAMETER BELOW. Change a value here to
 # see what it does; to change the site, change the matching constant named in
@@ -57,9 +63,10 @@ PARAMS <- list(
   data_dir = if (length(args) >= 1) args[1] else "src/routes/lib/data/coredata",
   out_dir  = if (length(args) >= 2) args[2] else "output/core-report-methods",
 
-  # Growth is the change in downtown residents from the first census to the
-  # latest, and only exists for downtowns whose first-census areas stayed inside
-  # the downtown (coreCities.csv, column dt_years).
+  # Growth is the change in downtown residents from the first year to the latest
+  # (2006 to 2026), and only exists for downtowns with figures in both years
+  # (coreCities.csv, column dt_years). Every figure is taken as given; the ones
+  # flagged with a * on the site (dt_flags, cma_flags) are not removed here.
 
   # Two measures are only correlated across at least this many downtowns.
   # coreAnalysis.js: MIN_PAIR
@@ -84,6 +91,17 @@ PARAMS <- list(
   # The PCA map keeps downtowns with at least this share of its measures.
   map_min_measures_share = 0.8,
 
+  # A size group gets its own PCA only with at least this many downtowns; below
+  # it the axes are mostly noise. +page.svelte: MIN_FIT
+  min_fit = 10,
+
+  # Growth model. coreAnalysis.js: PLS_MAX_COMPONENTS. The number of components
+  # (1 up to this) is the one with the best leave-one-out fit.
+  pls_max_components = 3,
+  # Shuffles for the chance check below (R only; the site does not run it).
+  permutations = 200,
+  permutation_seed = 1,
+
   # Downtown residents (latest census) at which each larger size group starts.
   # coreMetrics.js: SIZE_BREAKS
   size_breaks = c(3000, 10000, 30000),
@@ -94,7 +112,7 @@ PARAMS <- list(
   anchors = c("hamilton", "halifax", "calgary")
 )
 
-# The twenty case study cities. coreMetrics.js: CASE_STUDY_KEYS
+# The case study cities (Vancouver has no row in the current data). coreMetrics.js: CASE_STUDY_KEYS
 CASE_STUDY_KEYS <- c(
   "stjohns", "halifax", "moncton", "montreal", "ottawa", "gatineau", "toronto",
   "hamilton", "london", "winnipeg", "saskatoon", "lethbridge", "calgary",
@@ -129,14 +147,17 @@ latest_year <- max(census_years)
 # Key for a variable: "indicator|variable_name"  (coreCensus.js: variableKey)
 variables <- variables |> mutate(vkey = paste(indicator, variable_name, sep = "|"))
 
-# Downtown values in the latest census, one column per variable. A "percent"
+# Downtown values at their most recent (v_now_dt: the latest year where its
+# figures are usable and the variable is in it, else the last census), one column
+# per variable. A "percent"
 # variable holds a share (0-100); a "value" variable holds a count or an average.
+now_col    <- "v_now_dt"
 latest_col <- paste0("v_", latest_year, "_dt")
 first_col  <- paste0("v_", first_year, "_dt")
 
 wide <- series |>
   inner_join(variables |> select(id, vkey), by = c("variable" = "id")) |>
-  select(city, vkey, value = all_of(latest_col)) |>
+  select(city, vkey, value = all_of(now_col)) |>
   pivot_wider(names_from = vkey, values_from = value)
 raw <- cities |> select(key) |> left_join(wide, by = c("key" = "city"))
 n_cities <- nrow(cities)
@@ -147,27 +168,25 @@ col_of <- function(indicator, variable) {
 }
 
 # ------------------------------------------------------------------------------
-# 2. Density, growth, size group (coreCensus.js, coreMetrics.js)
+# 2. Growth, size group (coreCensus.js, coreMetrics.js)
 # ------------------------------------------------------------------------------
 population_latest <- col_of("Population", "Population")
 
-# People per km2 over the downtown boundary area. Missing where no boundary has
-# been mapped. coreCensus.js: setDensity()
-density <- ifelse(!is.na(population_latest) & !is.na(cities$downtown_km2) &
-                    cities$downtown_km2 > 0,
-                  population_latest / cities$downtown_km2, NA_real_)
-
-# Growth, in percent, first census to latest, only where the first census has a
-# usable downtown figure. coreCensus.js: GROWTH
+# Growth, in percent, first year to latest, only where both years have a usable
+# downtown figure (a shorter span would not be comparable). coreCensus.js: GROWTH
 pop_var_id <- variables$id[variables$vkey == "Population|Population"]
 population_first <- series |>
   filter(variable == pop_var_id) |>
   select(city, pop_first = all_of(first_col)) |>
   (\(d) d$pop_first[match(cities$key, d$city)])()
-has_first <- str_detect(paste0(" ", cities$dt_years, " "), paste0(" ", first_year, " "))
-growth <- ifelse(has_first & !is.na(population_first) & population_first > 0 &
-                   !is.na(population_latest),
-                 (population_latest / population_first - 1) * 100, NA_real_)
+has_year <- \(year) str_detect(paste0(" ", cities$dt_years, " "), paste0(" ", year, " "))
+population_last <- series |>
+  filter(variable == pop_var_id) |>
+  select(city, pop_last = all_of(latest_col)) |>
+  (\(d) d$pop_last[match(cities$key, d$city)])()
+growth <- ifelse(has_year(first_year) & has_year(latest_year) &
+                   !is.na(population_first) & population_first > 0 & !is.na(population_last),
+                 (population_last / population_first - 1) * 100, NA_real_)
 
 # Size group from latest downtown residents. coreMetrics.js: sizeOf()
 size_group <- ifelse(
@@ -198,12 +217,10 @@ count_of <- function(indicator, variable) {
        sources = paste(indicator, variable, sep = "|"))
 }
 
-# format: "int" counts and density, "money", "pct" shares, "change" growth.
+# format: "int" counts, "money", "pct" shares, "change" growth.
 # scale: how the measure is put on an even footing before z-scoring: log10 for
-# counts, square root for density, none for shares and averages.
+# counts, none for shares and averages.
 headline <- list(
-  list(key = "density", label = "Density", format = "int", scale = "sqrt",
-       m = list(values = density, sources = character())),
   list(key = "growth", label = "Population growth", format = "change", scale = "lin",
        m = list(values = growth, sources = character())),
   list(key = "population", label = "Population", format = "int", scale = "log",
@@ -229,7 +246,8 @@ headline <- list(
                     "Apartment in a building that has fewer than five storeys",
                     "Apartment in a building that has five or more storeys")),
   list(key = "newbuild", label = "Built in last 10 years", format = "pct", scale = "lin",
-       m = share_of("Dwelling Construction", "Built in previous 10 years"))
+       m = share_of("Dwelling Construction", "Built in previous 5 years",
+                    "Built 6 to 10 years earlier"))
 )
 
 # Every other census variable is offered too, unless a headline measure already
@@ -262,7 +280,7 @@ variable_measures <- pmap(variables, function(...) {
   if (is.null(values) || all(is.na(values))) return(NULL)  # no downtown has it
   is_share  <- identical(v$field, "percent")
   is_income <- str_detect(v$variable_name, regex("average", TRUE)) &&
-    str_detect(v$variable_name, regex("income", TRUE))
+    str_detect(v$variable_name, regex("income|value|rent", TRUE))
   prefix <- paste0(v$indicator, ": ")
   label <- if (v$vkey %in% names(plain_label)) plain_label[[v$vkey]] else
     if (str_starts(v$variable_name, fixed(prefix))) str_sub(v$variable_name, nchar(prefix) + 1) else
@@ -283,14 +301,14 @@ measures <- tibble(
   format = map_chr(all_measures, "format"),
   scale  = map_chr(all_measures, "scale")
 ) |>
-  # Raw counts and density mostly say how big a downtown is, so profiles left
+  # Raw counts mostly say how big a downtown is, so profiles left
   # for "character" leave them out, and growth, which they are tested against.
   # coreAnalysis.js: isSizeAdjacent()
   mutate(size_adjacent = format == "int" | key == "growth",
-         # Measures that are growth by another name (new construction, population,
-         # density): they correlate with growth almost by definition.
+         # Measures that are growth by another name (new construction,
+         # population): they correlate with growth almost by definition.
          # coreAnalysis.js: overlapsGrowth()
-         overlaps_growth = key %in% c("population", "density", "newbuild") |
+         overlaps_growth = key %in% c("population", "newbuild") |
            str_starts(key, fixed("dwellings--")) |
            str_starts(key, fixed("dwelling-construction--")))
 
@@ -310,8 +328,9 @@ write_csv(as_tibble(V, rownames = "city") |> mutate(size_group = size_group, .af
 # ------------------------------------------------------------------------------
 # Keeps measures that at least `min_share` of the downtowns have; growth is
 # always kept because only some downtowns have it and it is the point.
-measure_table <- function(idx, min_share = PARAMS$min_share_table) {
-  needed <- max(PARAMS$min_pair, ceiling(length(idx) * min_share))
+measure_table <- function(idx, min_share = PARAMS$min_share_table,
+                          min_cities = PARAMS$min_pair) {
+  needed <- max(min_cities, ceiling(length(idx) * min_share))
   have <- colSums(!is.na(V[idx, , drop = FALSE]))
   measures$key[have >= needed | measures$key == "growth"]
 }
@@ -332,6 +351,8 @@ growth_links <- function(idx) {
     rho <- if (n >= PARAMS$min_pair) suppressWarnings(cor(x[ok], g[ok], method = "spearman")) else NA_real_
     tibble(key = k, rho = rho, n = n)
   }) |>
+    # A group with too few downtowns gives no rows at all: keep the columns.
+    (\(d) bind_rows(tibble(key = character(), rho = numeric(), n = integer()), d))() |>
     filter(!is.na(rho)) |>
     left_join(measures |> select(key, label, overlaps_growth), by = "key") |>
     # Below this, the link cannot be told from chance for this many downtowns.
@@ -366,8 +387,7 @@ write_csv(by_size, file.path(PARAMS$out_dir, "growth_links_by_size.csv"))
 # ------------------------------------------------------------------------------
 # 6. z-scores and closest matches (coreAnalysis.js zScores, similarDowntowns)
 # ------------------------------------------------------------------------------
-# Each measure is put on its scale (log10 for counts, square root for density,
-# nothing for shares), then turned into a z-score across the downtowns being
+# Each measure is put on its scale (log10 for counts, nothing for shares), then turned into a z-score across the downtowns being
 # analysed: how many standard deviations a downtown sits from the typical one,
 # capped at +/- z_clip so one extreme value cannot dominate. The standard
 # deviation is the population one (divide by n, as the site does).
@@ -470,8 +490,9 @@ cov_m <- crossprod(X) / (n - 1)
 eig <- eigen(cov_m, symmetric = TRUE)
 total_variance <- sum(diag(cov_m))
 
-vectors <- eig$vectors[, 1:2, drop = FALSE]
-for (j in 1:2) {
+# Three axes: the page draws the first two flat and all three in its 3D view.
+vectors <- eig$vectors[, 1:3, drop = FALSE]
+for (j in 1:3) {
   # Orient each axis so its strongest measure points to the positive side.
   if (vectors[which.max(abs(vectors[, j])), j] < 0) vectors[, j] <- -vectors[, j]
 }
@@ -480,7 +501,8 @@ scores <- X %*% vectors
 pca_scores <- tibble(
   key = rownames(X),
   pc1 = scores[, 1],
-  pc2 = scores[, 2]
+  pc2 = scores[, 2],
+  pc3 = scores[, 3]
 ) |>
   left_join(cities |> select(key, name, province), by = "key") |>
   mutate(size_group = size_group[match(key, cities$key)],
@@ -488,7 +510,7 @@ pca_scores <- tibble(
          population = population_latest[match(key, cities$key)])
 write_csv(pca_scores, file.path(PARAMS$out_dir, "pca_scores.csv"))
 
-pca_loadings <- map_dfr(1:2, function(j) {
+pca_loadings <- map_dfr(1:3, function(j) {
   tibble(axis = j, key = map_keys, loading = vectors[, j]) |>
     left_join(measures |> select(key, label), by = "key") |>
     arrange(desc(abs(loading))) |>
@@ -497,8 +519,8 @@ pca_loadings <- map_dfr(1:2, function(j) {
 write_csv(pca_loadings, file.path(PARAMS$out_dir, "pca_loadings.csv"))
 
 pca_summary <- tibble(
-  axis = 1:2,
-  share_of_differences = eig$values[1:2] / total_variance,
+  axis = 1:3,
+  share_of_differences = eig$values[1:3] / total_variance,
   measures = p,
   downtowns_on_map = n,
   downtowns_left_off = n_cities - n
@@ -524,8 +546,224 @@ if (requireNamespace("ggplot2", quietly = TRUE)) {
   ggsave(file.path(PARAMS$out_dir, "pca_map.png"), pic, width = 9, height = 6.5, dpi = 150)
 }
 
+
 # ------------------------------------------------------------------------------
-# 8. Summary: figures to eyeball against the page
+# 7b. The same map, fitted on one size group at a time (+page.svelte: mapFits)
+# ------------------------------------------------------------------------------
+# Small, medium, large and very large downtowns may differ along different
+# lines, so each group is also given its own PCA. A group needs min_fit
+# downtowns (the small group has too few). Fewer downtowns than measures makes
+# the axes less stable, so each axis's share is set beside what shuffling every
+# measure independently across the group's downtowns gives (the 95th percentile
+# of `permutations` shuffles): a share well above it is structure, not chance.
+# `cosine_with_all_*` is how closely the axis points the same way as each
+# all-downtown axis (1 = identical direction), on the measures both used.
+pca_group <- function(idx, shuffle = FALSE) {
+  keys <- setdiff(measure_table(idx, PARAMS$min_share_map, PARAMS$min_fit),
+                  measures$key[measures$size_adjacent])
+  Z <- z_scores(idx, keys)
+  if (shuffle) Z <- apply(Z, 2, sample)
+  kept <- rowSums(!is.na(Z)) >= ceiling(length(keys) * PARAMS$map_min_measures_share)
+  Zk <- Z[kept, , drop = FALSE]
+  X <- sweep(Zk, 2, colMeans(Zk, na.rm = TRUE))
+  X[is.na(X)] <- 0
+  cov_g <- crossprod(X) / (nrow(X) - 1)
+  eig_g <- eigen(cov_g, symmetric = TRUE)
+  vec <- eig_g$vectors[, 1:2, drop = FALSE]
+  for (j in 1:2) if (vec[which.max(abs(vec[, j])), j] < 0) vec[, j] <- -vec[, j]
+  list(keys = keys, X = X, vectors = vec, scores = X %*% vec,
+       share = eig_g$values[1:2] / sum(diag(cov_g)))
+}
+
+set.seed(PARAMS$permutation_seed)
+size_pca <- list()
+for (g in PARAMS$size_labels) {
+  idx <- which(size_group == g)
+  if (length(idx) < PARAMS$min_fit) next
+  fit <- pca_group(idx)
+  null_shares <- replicate(PARAMS$permutations, pca_group(idx, shuffle = TRUE)$share)
+  both <- intersect(fit$keys, map_keys)
+  cosine <- function(a, b) abs(sum(a * b)) / sqrt(sum(a^2) * sum(b^2))
+  size_pca[[g]] <- list(
+    fit = fit, idx = idx, null_95 = apply(null_shares, 1, quantile, probs = 0.95),
+    cosine = sapply(1:2, \(j) sapply(1:2, \(k)
+      cosine(setNames(fit$vectors[, j], fit$keys)[both], setNames(vectors[, k], map_keys)[both])))
+  )
+}
+
+write_csv(map_dfr(names(size_pca), function(g) {
+  f <- size_pca[[g]]
+  tibble(size_group = g, downtowns = length(f$idx), measures = length(f$fit$keys),
+         axis = 1:2, share_of_differences = f$fit$share,
+         shuffled_95th_percentile = unname(f$null_95),
+         # f$cosine[k, j]: the group's axis j against all-downtown axis k.
+         cosine_with_all_axis1 = f$cosine[1, ], cosine_with_all_axis2 = f$cosine[2, ])
+}), file.path(PARAMS$out_dir, "pca_by_size_summary.csv"))
+
+write_csv(map_dfr(names(size_pca), function(g) {
+  f <- size_pca[[g]]
+  map_dfr(1:2, \(j) tibble(size_group = g, axis = j, key = f$fit$keys,
+                            loading = f$fit$vectors[, j]) |>
+            left_join(measures |> select(key, label), by = "key") |>
+            arrange(desc(abs(loading))) |> mutate(rank = row_number(), .before = 4))
+}), file.path(PARAMS$out_dir, "pca_by_size_loadings.csv"))
+
+write_csv(map_dfr(names(size_pca), function(g) {
+  f <- size_pca[[g]]
+  tibble(size_group = g, key = rownames(f$fit$X), pc1 = f$fit$scores[, 1],
+         pc2 = f$fit$scores[, 2]) |>
+    left_join(cities |> select(key, name, province), by = "key")
+}), file.path(PARAMS$out_dir, "pca_by_size_scores.csv"))
+
+# ------------------------------------------------------------------------------
+# 8. Can the profile predict growth? (coreAnalysis.js growthModel)
+# ------------------------------------------------------------------------------
+# Partial least squares (PLS) with one outcome: growth rank, as a percentile
+# among the downtowns that have a growth figure. Where PCA (section 7) finds the
+# directions along which profiles differ most, PLS finds the directions that
+# best line up with growth. Profile = the map's measures minus the ones that are
+# growth seen from another side (new homes built, dwelling counts).
+#
+# Every prediction is made without that downtown's own growth: leave-one-out for
+# downtowns with a figure, the model fitted on all of them for the rest. The
+# fit reported (Q2) is therefore a test, not a fit to the same data.
+pls_keys <- setdiff(map_keys, measures$key[measures$overlaps_growth])
+Zp <- z_scores(all_idx, pls_keys)
+pp <- length(pls_keys)
+scored <- rowSums(!is.na(Zp)) >= ceiling(pp * PARAMS$map_min_measures_share)
+train <- which(scored & !is.na(growth))
+n_train <- length(train)
+pct <- (rank(growth[train], ties.method = "average") - 0.5) / n_train * 100
+
+# NIPALS for one outcome. X (downtowns x measures) and y are already centred.
+# Each component is the direction in X that best lines up with what is left of
+# y; its effect is taken off both and the next is found on the remainder.
+pls_fit <- function(X, y, ncomp) {
+  W <- P <- matrix(0, ncol(X), ncomp)
+  Q <- numeric(ncomp)
+  for (c in seq_len(ncomp)) {
+    w <- as.vector(crossprod(X, y))
+    len <- sqrt(sum(w^2))
+    w <- w / (if (len == 0) 1 else len)
+    t <- as.vector(X %*% w)
+    tt <- sum(t^2)
+    if (tt == 0) tt <- 1
+    p <- as.vector(crossprod(X, t)) / tt
+    q <- sum(y * t) / tt
+    X <- X - outer(t, p)
+    y <- y - q * t
+    W[, c] <- w; P[, c] <- p; Q[c] <- q
+  }
+  list(W = W, P = P, Q = Q)
+}
+
+# Centred outcome predicted for centred rows of X, using the first ncomp components.
+pls_predict <- function(m, X, ncomp) {
+  X <- as.matrix(X)
+  out <- numeric(nrow(X))
+  for (c in seq_len(ncomp)) {
+    t <- as.vector(X %*% m$W[, c])
+    out <- out + m$Q[c] * t
+    X <- X - outer(t, m$P[, c])
+  }
+  out
+}
+
+# Centre on the means of the downtowns a model is fitted on; a missing value
+# counts as typical (0).
+centre_on <- function(rows, fit_on) {
+  X <- sweep(Zp[rows, , drop = FALSE], 2, colMeans(Zp[fit_on, , drop = FALSE], na.rm = TRUE))
+  X[is.na(X)] <- 0
+  X
+}
+
+# Leave-one-out folds: the centred measures depend only on who is left in, not on
+# growth, so they are built once and reused for the shuffles below.
+folds <- map(seq_len(n_train), function(i) {
+  list(X = centre_on(train[-i], train[-i]), held = centre_on(train[i], train[-i]))
+})
+
+# Fit each fold on an outcome y; return the centred prediction for the downtown
+# left out, for 1..ncomp components, plus each fold's model.
+loo <- function(y, ncomp) {
+  fits <- map(seq_len(n_train), function(i) {
+    ym <- mean(y[-i])
+    list(model = pls_fit(folds[[i]]$X, y[-i] - ym, ncomp), mean = ym)
+  })
+  predicted <- sapply(seq_len(ncomp), function(k) {
+    sapply(seq_len(n_train), function(i) {
+      fits[[i]]$mean + pls_predict(fits[[i]]$model, folds[[i]]$held, k)
+    })
+  })
+  list(fits = fits, predicted = matrix(predicted, n_train, ncomp))
+}
+# Q2: the share of the outcome's spread predicted for downtowns left out.
+q2_of <- function(predicted, y) 1 - sum((y - predicted)^2) / sum((y - mean(y))^2)
+
+cv <- loo(pct, PARAMS$pls_max_components)
+growth_fits <- tibble(
+  components = seq_len(PARAMS$pls_max_components),
+  q2  = apply(cv$predicted, 2, q2_of, y = pct),
+  rho = apply(cv$predicted, 2, function(p) cor(p, pct, method = "spearman"))
+)
+best_k <- growth_fits$components[which.max(growth_fits$q2)]
+
+# The model on all downtowns with a figure, used for the downtowns without one.
+y_mean <- mean(pct)
+full_model <- pls_fit(centre_on(train, train), pct - y_mean, best_k)
+held_out <- cv$predicted[, best_k]
+others <- setdiff(which(scored), train)
+predicted_pct <- c(held_out, y_mean + pls_predict(full_model, centre_on(others, train), best_k))
+rows_scored <- c(train, others)
+
+growth_scores <- tibble(
+  key = cities$key[rows_scored],
+  predicted_percentile = predicted_pct,
+  actual_growth_pct = growth[rows_scored],
+  actual_percentile = pct[match(rows_scored, train)],
+  predicted_without_seeing_growth = TRUE,
+  had_growth_figure = rows_scored %in% train
+) |>
+  left_join(cities |> select(key, name, province), by = "key") |>
+  mutate(size_group = size_group[match(key, cities$key)],
+         case_study = key %in% CASE_STUDY_KEYS)
+write_csv(growth_scores, file.path(PARAMS$out_dir, "growth_model_scores.csv"))
+
+# What the prediction leans on: the change in predicted percentile for a
+# one-standard-deviation rise in a measure (the model's response to a unit
+# vector), and how often its direction holds when each downtown is dropped.
+unit_response <- function(m) {
+  sapply(seq_len(pp), function(j) pls_predict(m, matrix(as.numeric(seq_len(pp) == j), 1), best_k))
+}
+coef_full <- unit_response(full_model)
+coef_folds <- sapply(cv$fits, function(f) unit_response(f$model))   # measures x folds
+growth_drivers <- tibble(
+  key = pls_keys,
+  coefficient = coef_full,
+  stable = rowMeans(sign(coef_folds) == sign(coef_full))
+) |>
+  left_join(measures |> select(key, label), by = "key") |>
+  arrange(desc(abs(coefficient))) |>
+  mutate(rank = row_number(), .before = 1)
+write_csv(growth_drivers, file.path(PARAMS$out_dir, "growth_model_drivers.csv"))
+
+# Is the fit more than chance? Shuffle growth among the downtowns and repeat the
+# leave-one-out test. (R only; the site does not run it.)
+set.seed(PARAMS$permutation_seed)
+null_q2 <- replicate(PARAMS$permutations, {
+  q2_of(loo(sample(pct), best_k)$predicted[, best_k], pct)
+})
+growth_summary <- growth_fits |>
+  mutate(chosen = components == best_k,
+         measures = pp, downtowns_with_growth = n_train,
+         downtowns_scored = length(rows_scored),
+         downtowns_left_off = n_cities - length(rows_scored),
+         shuffled_q2_median = median(null_q2),
+         shuffled_q2_95th = unname(quantile(null_q2, 0.95)))
+write_csv(growth_summary, file.path(PARAMS$out_dir, "growth_model_summary.csv"))
+
+# ------------------------------------------------------------------------------
+# 9. Summary: figures to eyeball against the page
 # ------------------------------------------------------------------------------
 message("\nDowntowns: ", n_cities, " | measures: ", nrow(measures),
         " | with a growth figure: ", sum(!is.na(growth)))
@@ -535,7 +773,18 @@ message("Size groups: ",
 message("\nStrongest links to growth, all downtowns (hiding growth-by-another-name):")
 print(links_by_scope$all |> filter(!overlaps_growth) |> slice_head(n = 8) |>
         select(rank, label, rho, n), n = 8)
-message("\nPCA map: ", p, " measures, ", n, " downtowns; axes carry ",
-        paste0(round(100 * pca_summary$share_of_differences, 1), "%", collapse = " and "),
+message("\nPCA map: ", p, " measures, ", n, " downtowns; the three axes carry ",
+        paste0(round(100 * pca_summary$share_of_differences, 1), "%", collapse = ", "),
         " of the differences.")
+for (g in names(size_pca)) {
+  f <- size_pca[[g]]
+  message("PCA, ", g, " downtowns only: ", length(f$idx), " downtowns, ", length(f$fit$keys),
+          " measures; axes carry ", paste0(round(100 * f$fit$share, 1), "%", collapse = " and "),
+          " (shuffled 95th percentile ", paste0(round(100 * f$null_95, 1), "%", collapse = " and "), ").")
+}
+message("\nGrowth model: ", pp, " measures, ", n_train, " downtowns with growth, ",
+        best_k, " components. Held-out Q2 = ", round(growth_fits$q2[best_k], 3),
+        ", rank correlation = ", round(growth_fits$rho[best_k], 3),
+        " (shuffled growth: Q2 median ", round(median(null_q2), 2),
+        ", 95th percentile ", round(unname(quantile(null_q2, 0.95)), 2), ").")
 message("\nWrote results to ", normalizePath(PARAMS$out_dir))

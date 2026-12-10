@@ -60,7 +60,7 @@ export const SIZE_LABEL = {
 
 // Downtown residents (latest census) at which each larger group starts. The
 // breaks are half-decades (10^3.5, 10^4, 10^4.5, rounded), evenly spaced on a
-// log scale: downtowns run from under a thousand residents to 300,000, and a
+// log scale: downtowns run from a couple of thousand residents to over 100,000, and a
 // linear split would lump nearly all of them into "small". Fixed breaks keep a
 // downtown's group stable as more downtowns are added.
 const SIZE_BREAKS = [3000, 10000, 30000];
@@ -73,7 +73,7 @@ const SIZE_RANGE = {
 };
 
 function sizeOf(city) {
-	const residents = population(city.downtown[LATEST_YEAR]);
+	const residents = population(city.now.downtown);
 	if (residents == null) return null;
 	return SIZE_ORDER[SIZE_BREAKS.filter((b) => residents >= b).length];
 }
@@ -91,9 +91,10 @@ export const SIZE_LEGEND = SIZE_ORDER.map((key) => ({
 const FALLBACK_COLOR = '#7d97a5';
 
 /**
- * The twenty case study cities: the first fifteen downtowns the report
- * covered, plus Wood Buffalo, Prince George, Charlottetown, Whitehorse and
- * North Bay. The explorer can show these alone or all downtowns.
+ * The case study cities: the first fifteen downtowns the report covered, plus
+ * Wood Buffalo, Prince George, Charlottetown, Whitehorse and North Bay. The
+ * explorer can show these alone or all downtowns. Vancouver is not in the
+ * current census files, so it has no row (CASE_STUDY_CITIES skips it).
  */
 export const CASE_STUDY_KEYS = new Set([
 	'stjohns',
@@ -137,15 +138,15 @@ export const SCOPES = [
 ];
 
 // Growth is the change in downtown residents between the first census with
-// usable downtown figures and the latest. Only downtowns whose earliest census
-// areas stayed within the downtown have a first figure; the rest have no growth.
+// usable downtown figures and the latest. A downtown whose earliest census
+// areas spilled past its boundary has no first figure, so no growth.
 const BASE_YEAR = CENSUS_YEARS[0];
 
 export const growth = count('Growth', 'Population growth');
 
 /** Population change in the downtown, in percent, from the first census to the latest. */
 export const GROWTH_OF = Object.fromEntries(
-	CITIES.map((city) => [city.key, growth(city.downtown[LATEST_YEAR])])
+	CITIES.map((city) => [city.key, growth(city.now.downtown)])
 );
 
 // Percent change at which each faster group starts. The bands split the
@@ -173,7 +174,7 @@ export const GROWTH_LEGEND = [
 		range: `${GROWTH_BREAKS[2]}%+`,
 		color: 'var(--brandOrange)'
 	},
-	{ key: 'unknown', label: `No ${BASE_YEAR} figures`, range: '', color: FALLBACK_COLOR }
+	{ key: 'unknown', label: 'No growth figure', range: '', color: FALLBACK_COLOR }
 ];
 
 function growthGroupOf(city) {
@@ -228,21 +229,9 @@ export function format(value, kind) {
  */
 export const METRICS = [
 	{
-		key: 'density',
-		calculated: true,
-		label: 'Density',
-		note: 'People per km²: census population divided by area. Downtown area is measured from the downtown boundary, so only downtowns with a mapped boundary have a density; region area is Statistics Canada’s 2021 land area, so regions have no 2001 density, and the boundary file does not yet include Ottawa–Gatineau.',
-		get: count('Density', 'Population density'),
-		definition: defineMeasure('Population', ['Population']),
-		format: 'int',
-		scale: 'sqrt',
-		unit: '/km²',
-		zeroFloor: false
-	},
-	{
 		key: 'growth',
 		label: 'Population growth',
-		note: `Change in downtown residents from the ${BASE_YEAR} Census to the ${LATEST_YEAR} Census. Only downtowns whose ${BASE_YEAR} census areas stayed within the downtown have a figure.`,
+		note: `Change in downtown residents from the ${BASE_YEAR} Census to the ${LATEST_YEAR} estimate. A downtown whose ${BASE_YEAR} census areas spilled past its boundary, or whose ${LATEST_YEAR} estimate covers the wrong area, has no figure.`,
 		get: growth,
 		definition: defineMeasure('Population', ['Population']),
 		format: 'change',
@@ -297,6 +286,13 @@ export const METRICS = [
 		get: share('Age', 'Age 25 to 29', 'Age 30 to 34')
 	},
 	{
+		key: 'children',
+		calculated: true,
+		label: 'Children under 15',
+		note: 'Residents aged 0 to 14, as a share of everyone living in the core.',
+		get: share('Age', 'Age 0 to 4', 'Age 5 to 9', 'Age 10 to 14')
+	},
+	{
 		key: 'onePerson',
 		label: 'One-person households',
 		get: share('Household Size', 'Household Size: 1 person')
@@ -313,8 +309,10 @@ export const METRICS = [
 	},
 	{
 		key: 'newbuild',
+		calculated: true,
 		label: 'Built in last 10 years',
-		get: share('Dwelling Construction', 'Built in previous 10 years')
+		note: 'Homes built in the ten years before the census: the last five years plus the five before.',
+		get: share('Dwelling Construction', 'Built in previous 5 years', 'Built 6 to 10 years earlier')
 	}
 ].map((metric) => ({
 	format: 'pct',
@@ -326,8 +324,7 @@ export const METRICS = [
 
 /**
  * The headline measures that are worked out from census data rather than read
- * off as one variable: density (people over boundary area) and the shares that
- * add several variables together. Module 03's picker offers these alongside
+ * off as one variable: the shares that add several variables together. Module 06's picker offers these alongside
  * the census variables.
  */
 export const CALCULATED = METRICS.filter((metric) => metric.calculated);
@@ -340,7 +337,7 @@ export const CALCULATED = METRICS.filter((metric) => metric.calculated);
  */
 const headlineSources = new Set(METRICS.flatMap((metric) => metric.get.sources ?? []));
 
-const hasLatestValues = (get) => CITIES.some((city) => get(city.downtown[LATEST_YEAR]) != null);
+const hasLatestValues = (get) => CITIES.some((city) => get(city.now.downtown) != null);
 
 /** "Commute Mode: Car", but not "Age: Age 25 to 29". */
 function fullLabel(variable) {

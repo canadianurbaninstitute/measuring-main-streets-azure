@@ -17,7 +17,7 @@
 	 *   domain        - fixed [min, max] for the axis, so animated frames share one axis
 	 *   compare       - optional (profile) => number for a comparison year; hovering or
 	 *                   following a city then traces each dot back to where it was
-	 *   compareLabel  - names the comparison (e.g. "2001")
+	 *   compareLabel  - names the comparison (e.g. "2006")
 	 *   stamp         - large label behind the swarm (e.g. the census year on show)
 	 *   duration      - milliseconds for dots to glide to new positions
 	 *   kinds         - { core, region }: which kinds of dot to draw

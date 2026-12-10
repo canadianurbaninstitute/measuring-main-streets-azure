@@ -31,7 +31,7 @@
 
 	// Growth-linked: the measures most tied to growth that are not growth in
 	// disguise. Whole profile: every measure except growth and the size-adjacent
-	// ones (counts and density), so matches are alike in character, not just size.
+	// ones (counts), so matches are alike in character, not just size.
 	const matchRows = $derived.by(() => {
 		if (matchOn === 'growth') {
 			// The ranking in 01 is across all downtowns; a measure this pool lacks is skipped.
@@ -48,7 +48,7 @@
 	const anchor = $derived(cities.find((c) => c.key === selectedCity) ?? null);
 
 	const growthOf = (city) => GROWTH_OF[city.key];
-	const percent = (value) => (value == null ? 'no 2001 figure' : format(value, 'change'));
+	const percent = (value) => (value == null ? 'no growth figure' : format(value, 'change'));
 
 	const median = (values) => {
 		const sortedValues = [...values].sort((a, b) => a - b);
@@ -101,10 +101,10 @@
 	<p class="summary">
 		The {result.peers.length} downtowns closest to <b>{anchor.name}</b>, out of {result.compared}.
 		{#if growthOf(anchor) != null && peerGrowth != null}
-			{anchor.name} grew <b>{percent(growthOf(anchor))}</b> from 2001 to 2021; these matches,
+			{anchor.name} grew <b>{percent(growthOf(anchor))}</b> from {CENSUS_YEARS[0]} to {LATEST_YEAR}; these matches,
 			which were chosen without looking at growth, grew a median of <b>{percent(peerGrowth)}</b>.
 		{:else if growthOf(anchor) == null}
-			{anchor.name} has no 2001 downtown figure, so there is no growth to compare.
+			{anchor.name} has no growth figure, so there is nothing to compare.
 		{/if}
 	</p>
 
@@ -168,13 +168,13 @@
 		<li>
 			<b>Choose the measures.</b> “Growth-linked” uses the {GROWTH_MEASURES} measures with the
 			strongest rank correlation to growth across all downtowns (the chart above), leaving out ones that are growth by
-			another name (new construction, population, density). “Whole profile” uses every census measure
-			that at least half the downtowns have, except raw counts and density, so matches are alike in
+			another name (new construction, population). “Whole profile” uses every census measure
+			that at least half the downtowns have, except raw counts, so matches are alike in
 			character and not only in size.
 		</li>
 		<li>
-			<b>Put them on one scale.</b> Counts like population are logged and density is
-			square-rooted, because they are heavily skewed. Each measure is then converted to a z-score,
+			<b>Put them on one scale.</b> Counts like population are logged, because they are
+			heavily skewed. Each measure is then converted to a z-score,
 			how many standard deviations a downtown sits from the typical one, capped at ±3 so one extreme
 			value cannot dominate.
 		</li>
@@ -194,7 +194,7 @@
 		</li>
 	</ol>
 	<p>
-		Matches are drawn from all downtowns, use 2021 values, and describe resemblance,
+		Matches are drawn from all downtowns, use their latest figures, and describe resemblance,
 		not cause. The growth-linked measures were picked from the downtowns that have a growth figure,
 		so they inherit that smaller sample.
 	</p>

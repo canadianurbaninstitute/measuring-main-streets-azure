@@ -4,7 +4,7 @@
      show that year alone. Shared by every swarm module in the Core Report. -->
 
 <script>
-	import { yearsWithData } from '../coreCensus.js';
+	import { ESTIMATE_YEARS, yearsWithData } from '../coreCensus.js';
 	import { GROUPINGS } from '../coreMetrics.js';
 	import Beeswarm from './Beeswarm.svelte';
 	import CoreCompare from './CoreCompare.svelte';
@@ -77,6 +77,7 @@
 	const missingAtStart = $derived(
 		years.length > 1 ? cities.filter((city) => !city.downtownYears.includes(from)).length : 0
 	);
+	const hasEstimate = $derived(years.some((y) => ESTIMATE_YEARS.includes(y)));
 </script>
 
 <div class="time-controls">
@@ -113,13 +114,16 @@
 {#if years.length > 1 || measure.nominalDollars}
 	<p class="note">
 		{#if years.length > 1}
-			Census snapshots, not a trend line: the animation shows the jump between census years, not the
-			path in between. Regions use census metropolitan area boundaries as drawn in each year, so
+			Snapshots, not a trend line: the animation shows the jump between years, not the path in
+			between.
+			{#if hasEstimate}
+				{years.filter((y) => ESTIMATE_YEARS.includes(y)).join(', ')} is an estimate, not a census. A
+				name ending in * has figures that need looking into; they are shown as given.
+			{/if} Regions use census metropolitan area boundaries as drawn in each year, so
 			some regional change is territory added over time; a region that did not exist in
 			{from} appears only later.
 			{#if missingAtStart}
-				{missingAtStart} of {cities.length} downtowns appear only from a later census: their
-				{from} figures cover far more than the downtown, because that census's areas spill past the boundary.
+				{missingAtStart} of {cities.length} downtowns have no {from} figure.
 			{/if}
 		{/if}
 		{#if measure.nominalDollars}Dollar values are not adjusted for inflation.{/if}

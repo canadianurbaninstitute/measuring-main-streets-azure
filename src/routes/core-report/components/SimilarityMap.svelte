@@ -8,7 +8,8 @@
 
 <script>
 	import { GROWTH_OF, STAR_POINTS, format, groupColor, population, spearman } from '../coreMetrics.js';
-	import { LATEST_YEAR } from '../coreCensus.js';
+	import ChipGroup from './ChipGroup.svelte';
+	import SimilarityMap3D from './SimilarityMap3D.svelte';
 
 	/**
 	 * Props:
@@ -16,9 +17,24 @@
 	 *   shown        - Set of city keys on show; the rest are drawn faint
 	 *   grouping     - how dots are coloured
 	 *   featured     - Set of case study city keys, drawn as stars
+	 *   labelStars   - name every star (false: only the selected downtown)
+	 *   fitLabel     - when the map is fitted on one size group alone, its name ("medium"); null for all downtowns
 	 *   selectedCity - bindable city key
 	 */
-	let { map, shown, grouping, featured = new Set(), selectedCity = $bindable(null) } = $props();
+	let {
+		map,
+		shown,
+		grouping,
+		featured = new Set(),
+		labelStars = true,
+		fitLabel = null,
+		selectedCity = $bindable(null)
+	} = $props();
+
+	// Flat (two axes) or 3D (a third, smaller axis too).
+	let view = $state('2d');
+	const is3d = $derived(view === '3d');
+	const AXIS_NAMES = ['Horizontal', 'Vertical'];
 
 	let width = $state(900);
 	let hovered = $state(null);
@@ -36,7 +52,7 @@
 		const left = (width - (x1 - x0) * scale) / 2;
 		const top = (height - (y1 - y0) * scale) / 2;
 		const maxPopulation = Math.max(
-			...map.points.map((p) => population(p.city.downtown[LATEST_YEAR]) ?? 0)
+			...map.points.map((p) => population(p.city.now.downtown) ?? 0)
 		);
 		const dots = map.points.map((p) => ({
 			key: p.city.key,
@@ -44,7 +60,7 @@
 			cx: left + (p.x - x0) * scale,
 			// Screen y runs down; the map's second axis runs up.
 			cy: top + (y1 - p.y) * scale,
-			radius: 3.5 + Math.sqrt((population(p.city.downtown[LATEST_YEAR]) ?? 0) / maxPopulation) * 9,
+			radius: 3.5 + Math.sqrt((population(p.city.now.downtown) ?? 0) / maxPopulation) * 9,
 			color: groupColor(grouping, p.city.key),
 			shown: shown.has(p.city.key),
 			featured: featured.has(p.city.key)
@@ -64,7 +80,9 @@
 
 	const hoveredDot = $derived(layout.dots.find((d) => d.key === hovered) ?? null);
 	// Names on every star would crowd the map; label them only while there are few.
-	const labelStars = $derived(layout.dots.filter((d) => d.shown && d.featured).length <= 30);
+	const labelAllStars = $derived(
+		labelStars && layout.dots.filter((d) => d.shown && d.featured).length <= 30
+	);
 
 	const toggle = (key) => (selectedCity = selectedCity === key ? null : key);
 	const shorten = (name) => (name.length > 12 ? name.slice(0, 11) + '…' : name);
@@ -74,7 +92,8 @@
 		high: axis.loadings.filter((l) => l.loading > 0).slice(0, 3),
 		low: axis.loadings.filter((l) => l.loading < 0).slice(0, 3)
 	});
-	const axisReads = $derived(map.axes.map(ends));
+	const shownAxes = $derived(map.axes.slice(0, is3d ? 3 : 2));
+	const axisReads = $derived(shownAxes.map(ends));
 	const names = (list) => list.map((l) => l.measure.label).join(' · ');
 	const pct = (share) => Math.round(share * 100);
 
@@ -86,12 +105,28 @@
 		return {
 			n: rows.length,
 			x: spearman(rows.map((p) => p.x), growth),
-			y: spearman(rows.map((p) => p.y), growth)
+			y: spearman(rows.map((p) => p.y), growth),
+			z: spearman(rows.map((p) => p.z), growth)
 		};
 	});
 	const signed = (r) => (r >= 0 ? '+' : '−') + Math.abs(r).toFixed(2);
 </script>
 
+<div class="view-row">
+	<ChipGroup
+		label="View"
+		options={[
+			{ key: '2d', label: 'Flat' },
+			{ key: '3d', label: '3D' }
+		]}
+		bind:selected={view}
+		accent="var(--brandPurple, #8a4285)"
+	/>
+</div>
+
+{#if is3d}
+	<SimilarityMap3D {map} {shown} {grouping} {featured} {labelStars} bind:selectedCity />
+{:else}
 <div class="map" bind:clientWidth={width} style:height="{height}px">
 	<svg {width} {height} role="group" aria-label="Map of downtown profiles">
 		<line x1={layout.zeroX} x2={layout.zeroX} y1="0" y2={height} class="guide" />
@@ -143,7 +178,7 @@
 		{/each}
 
 		{#each layout.dots as dot (dot.key)}
-			{#if dot.key === selectedCity || (labelStars && dot.featured && dot.shown)}
+			{#if dot.key === selectedCity || (labelAllStars && dot.featured && dot.shown)}
 				<text
 					x={dot.cx}
 					y={dot.cy + dot.radius + 13}
@@ -161,19 +196,22 @@
 		<div class="tooltip" style:left="{hoveredDot.cx}px" style:top="{hoveredDot.cy}px">
 			<div class="tooltip-name">{hoveredDot.city.name}, {hoveredDot.city.province}</div>
 			<div class="tooltip-value">
-				{format(population(hoveredDot.city.downtown[LATEST_YEAR]), 'int')} downtown residents
+				{format(population(hoveredDot.city.now.downtown), 'int')} downtown residents
 			</div>
 		</div>
 	{/if}
 </div>
+{/if}
 
 <dl class="axes">
 	{#each axisReads as read, i (i)}
 		<div class="axis">
-			<dt>{i === 0 ? 'Horizontal' : 'Vertical'} axis · {pct(map.axes[i].share)}% of the differences</dt>
+			<dt>
+				{is3d ? `Axis ${i + 1}` : `${AXIS_NAMES[i]} axis`} · {pct(map.axes[i].share)}% of the differences
+			</dt>
 			<dd>
-				<span class="end"><b>{i === 0 ? 'Right' : 'Up'}:</b> {names(read.high)}</span>
-				<span class="end"><b>{i === 0 ? 'Left' : 'Down'}:</b> {names(read.low)}</span>
+				<span class="end"><b>{is3d ? '+' : i === 0 ? 'Right' : 'Up'}:</b> {names(read.high)}</span>
+				<span class="end"><b>{is3d ? '−' : i === 0 ? 'Left' : 'Down'}:</b> {names(read.low)}</span>
 			</dd>
 		</div>
 	{/each}
@@ -184,25 +222,40 @@
 	<p>
 		Each downtown is described by {map.measures.length} census measures (shares, rates and averages:
 		renters, age, commuting, occupations, immigration, dwelling types). Raw counts such as population
-		and dwellings, and density, are left out, along with growth, so the map shows what a downtown is
+		and dwellings are left out, along with growth, so the map shows what a downtown is
 		like, not how big it is or how fast it grew. Dot area still shows population.
 	</p>
 	<p>
-		Principal component analysis finds the two directions along which these profiles differ most.
-		Together the axes capture {pct(map.axes[0].share + map.axes[1].share)}% of all the differences;
-		the rest is not drawn, so two dots that look close can still differ on something the map
+		{#if is3d}
+			Principal component analysis finds the three directions along which these profiles differ
+			most. Together the axes capture {pct(shownAxes.reduce((sum, axis) => sum + axis.share, 0))}% of
+			all the differences, but the third carries only {pct(map.axes[2].share)}%, so turning the box
+			mostly shows a smaller, finer difference. Depth is hard to judge on a flat screen: a dot that
+			looks close in one view can be far apart in another, so check it from a second angle or use a
+			flat view.
+		{:else}
+			Principal component analysis finds the two directions along which these profiles differ most.
+			Together the axes capture {pct(map.axes[0].share + map.axes[1].share)}% of all the differences.
+		{/if}
+		The rest is not drawn, so two dots that look close can still differ on something the map
 		cannot show. Use the closest matches above for a precise comparison. The axes have no units, and
 		there are no groups drawn: any clusters you see are for you to judge.
 	</p>
 	<p>
 		Growth is not used to build the map, but it lines up with it: across the {growthFit.n} downtowns
 		with a growth figure, growth has a rank correlation of {signed(growthFit.x)} with the horizontal
-		position and {signed(growthFit.y)} with the vertical. That is why many of the measures that track
+		position and {signed(growthFit.y)} with the vertical{#if is3d}, and {signed(growthFit.z)} with axis 3{/if}. That is why many of the measures that track
 		growth in 01 also push downtowns along the horizontal axis, though the map picks measures for how
 		much downtowns differ, not for how they relate to growth.
 	</p>
 	<p class="foot">
-		Fitted on all downtowns, so a downtown keeps its place whichever are on show.
+		{#if fitLabel}
+			Fitted on the {map.n} {fitLabel} downtowns alone, so a downtown's place here is not its place
+			on the all-downtown map. With {map.n < map.measures.length ? 'fewer downtowns than measures' : 'this few downtowns'},
+			the axes are less stable: one downtown more or fewer can move them.
+		{:else}
+			Fitted on all downtowns, so a downtown keeps its place whichever are on show.
+		{/if}
 		{#if map.left}{map.left} downtowns missing too many measures are left off.{/if} A missing
 		value counts as typical.
 	</p>
@@ -275,6 +328,10 @@
 		font-size: 0.72rem;
 		color: var(--brandBlue);
 		font-weight: 600;
+	}
+
+	.view-row {
+		margin-bottom: 0.75rem;
 	}
 
 	.axes {
