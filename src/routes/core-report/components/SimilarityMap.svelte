@@ -271,10 +271,11 @@
 		display: block;
 	}
 
+	/* The zero lines through the map: light enough to read against the dark surface. */
 	.guide {
-		stroke: var(--core-line);
-		stroke-width: 1;
-		stroke-dasharray: 3 4;
+		stroke: rgba(207, 227, 238, 0.5);
+		stroke-width: 1.5;
+		stroke-dasharray: 6 4;
 	}
 
 	.is-live {

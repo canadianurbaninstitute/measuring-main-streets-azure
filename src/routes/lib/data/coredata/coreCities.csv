@@ -1,52 +1,58 @@
 key,name,province,cma_key,cma_name,dt_years,cma_years,dt_flags,cma_flags
+abbotsford,Abbotsford,BC,59932,Abbotsford - Mission,2006 2016 2021 2026,2006 2016 2021 2026,,
 barrie,Barrie,ON,35568,Barrie,2006 2016 2021 2026,2006 2016 2021 2026,,
 belleville,Belleville,ON,35522,Belleville - Quinte West,2006 2016 2021 2026,2006 2016 2021 2026,,
-brampton,Brampton,ON,35535,Toronto,2006 2016 2021 2026,2006 2016 2021 2026,2026:9.52,2026:7.38
+brampton,Brampton,ON,35535,Toronto,2006 2016 2021 2026,2006 2016 2021 2026,,
 brandon,Brandon,MB,46610,Brandon,2006 2016 2021 2026,2006 2016 2021 2026,,
 brantford,Brantford,ON,35543,Brantford,2006 2016 2021 2026,2006 2016 2021 2026,,
-burlington,Burlington,ON,35537,Hamilton,2006 2016 2021 2026,2006 2016 2021 2026,,2026:2.07
+burlington,Burlington,ON,35537,Hamilton,2006 2016 2021 2026,2006 2016 2021 2026,,
+burnaby,Burnaby,BC,59933,Vancouver,2006 2016 2021 2026,2006 2016 2021 2026,,
 calgary,Calgary,AB,48825,Calgary,2006 2016 2021 2026,2006 2016 2021 2026,,
-cambridge,Cambridge,ON,35541,Kitchener - Cambridge - Waterloo,2006 2016 2021 2026,2006 2016 2021 2026,,2026:3.31
+cambridge,Cambridge,ON,35541,Kitchener - Cambridge - Waterloo,2006 2016 2021 2026,2006 2016 2021 2026,,
 capebreton,Cape Breton,NS,12225,Cape Breton,2006 2016 2021 2026,2006 2016 2021 2026,2006:1.29,
 charlottetown,Charlottetown,PE,11105,Charlottetown,2006 2016 2021 2026,2006 2016 2021 2026,,
 chathamkent,Chatham-Kent,ON,35556,Chatham-Kent,2006 2016 2021 2026,2006 2016 2021 2026,,
+chilliwack,Chilliwack,BC,59930,Chilliwack,2006 2016 2021 2026,2006 2016 2021 2026,,
 cornwall,Cornwall,ON,35501,Cornwall,2006 2016 2021 2026,2006 2016 2021 2026,,
 courtenay,Courtenay,BC,59943,Courtenay,2006 2016 2021 2026,2006 2016 2021 2026,,
 drummondville,Drummondville,QC,24447,Drummondville,2006 2016 2021 2026,2006 2016 2021 2026,,
-edmonton,Edmonton,AB,48835,Edmonton,2006 2016 2021 2026,2006 2016 2021 2026,2026:7.61,
+edmonton,Edmonton,AB,48835,Edmonton,2006 2016 2021 2026,2006 2016 2021 2026,,
 fredericton,Fredericton,NB,13320,Fredericton,2006 2016 2021 2026,2006 2016 2021 2026,,
-gatineau,Gatineau,QC,24505,Ottawa - Gatineau (Quebec part),2006 2016 2021 2026,2006 2016 2021 2026,,2026:16.56
+gatineau,Gatineau,QC,505,Ottawa - Gatineau,2006 2016 2021 2026,2006 2016 2021 2026,,
 granby,Granby,QC,24450,Granby,2006 2016 2021 2026,2006 2016 2021 2026,,
 grandeprairie,Grande Prairie,AB,48850,Grande Prairie,2006 2016 2021 2026,2006 2016 2021 2026,,
 greatersudbury,Greater Sudbury,ON,35580,Greater Sudbury,2006 2016 2021 2026,2006 2016 2021 2026,,
 guelph,Guelph,ON,35550,Guelph,2006 2016 2021 2026,2006 2016 2021 2026,,
 halifax,Halifax,NS,12205,Halifax,2006 2016 2021 2026,2006 2016 2021 2026,,
-hamilton,Hamilton,ON,35537,Hamilton,2006 2016 2021 2026,2006 2016 2021 2026,,2026:2.07
+hamilton,Hamilton,ON,35537,Hamilton,2006 2016 2021 2026,2006 2016 2021 2026,,
 joliette,Joliette,QC,24456,Joliette,2006 2016 2021 2026,2006 2016 2021 2026,,
+kamloops,Kamloops,BC,59925,Kamloops,2006 2016 2021 2026,2006 2016 2021 2026,,
 kawarthalakes,Kawartha Lakes,ON,35530,Kawartha Lakes,2006 2016 2021 2026,2006 2016 2021 2026,,
 kelowna,Kelowna,BC,59915,Kelowna,2006 2016 2021 2026,2006 2016 2021 2026,,
 kingston,Kingston,ON,35521,Kingston,2006 2016 2021 2026,2006 2016 2021 2026,,
-kitchener,Kitchener,ON,35541,Kitchener - Cambridge - Waterloo,2006 2016 2021 2026,2006 2016 2021 2026,,2026:3.31
-laval,Laval,QC,24462,Montréal,2006 2016 2021 2026,2006 2016 2021 2026,,2026:3.05
+kitchener,Kitchener,ON,35541,Kitchener - Cambridge - Waterloo,2006 2016 2021 2026,2006 2016 2021 2026,,
+laval,Laval,QC,24462,Montréal,2006 2016 2021 2026,2006 2016 2021 2026,,
 lethbridge,Lethbridge,AB,48810,Lethbridge,2006 2016 2021 2026,2006 2016 2021 2026,,
-london,London,ON,35555,London,2006 2016 2021 2026,2006 2016 2021 2026,2026:1.57,
-longueuil,Longueuil,QC,24462,Montréal,2006 2016 2021 2026,2006 2016 2021 2026,2026:3.91,2026:3.05
-markham,Markham,ON,35535,Toronto,2006 2016 2021 2026,2006 2016 2021 2026,,2026:7.38
+london,London,ON,35555,London,2006 2016 2021 2026,2006 2016 2021 2026,,
+longueuil,Longueuil,QC,24462,Montréal,2006 2016 2021 2026,2006 2016 2021 2026,,
+markham,Markham,ON,35535,Toronto,2006 2016 2021 2026,2006 2016 2021 2026,,
 medicinehat,Medicine Hat,AB,48805,Medicine Hat,2006 2016 2021 2026,2006 2016 2021 2026,,
-mississauga,Mississauga,ON,35535,Toronto,2006 2016 2021 2026,2006 2016 2021 2026,,2026:7.38
+mississauga,Mississauga,ON,35535,Toronto,2006 2016 2021 2026,2006 2016 2021 2026,,
 moncton,Moncton,NB,13305,Moncton,2006 2016 2021 2026,2006 2016 2021 2026,,
-montreal,Montréal,QC,24462,Montréal,2006 2016 2021 2026,2006 2016 2021 2026,,2026:3.05
+montreal,Montréal,QC,24462,Montréal,2006 2016 2021 2026,2006 2016 2021 2026,,
+nanaimo,Nanaimo,BC,59938,Nanaimo,2006 2016 2021 2026,2006 2016 2021 2026,,
 norfolk,Norfolk,ON,35547,Norfolk,2006 2016 2021 2026,2006 2016 2021 2026,,
 northbay,North Bay,ON,35575,North Bay,2006 2016 2021 2026,2006 2016 2021 2026,,
-oakville,Oakville,ON,35535,Toronto,2006 2016 2021 2026,2006 2016 2021 2026,,2026:7.38
+oakville,Oakville,ON,35535,Toronto,2006 2016 2021 2026,2006 2016 2021 2026,,
 oshawa,Oshawa,ON,35532,Oshawa,2006 2016 2021 2026,2006 2016 2021 2026,,
-ottawa,Ottawa,ON,35505,Ottawa - Gatineau (Ontario part),2006 2016 2021 2026,2006 2016 2021,,
+ottawa,Ottawa,ON,505,Ottawa - Gatineau,2006 2016 2021 2026,2006 2016 2021 2026,,
 peterborough,Peterborough,ON,35529,Peterborough,2006 2016 2021 2026,2006 2016 2021 2026,,
 princegeorge,Prince George,BC,59970,Prince George,2006 2016 2021 2026,2006 2016 2021 2026,,
 quebec,Québec,QC,24421,Québec,2006 2016 2021 2026,2006 2016 2021 2026,,
 reddeer,Red Deer,AB,48830,Red Deer,2006 2016 2021 2026,2006 2016 2021 2026,,
 regina,Regina,SK,47705,Regina,2006 2016 2021 2026,2006 2016 2021 2026,,
-richmondhill,Richmond Hill,ON,35535,Toronto,2006 2016 2021 2026,2006 2016 2021 2026,,2026:7.38
+richmond,Richmond,BC,59933,Vancouver,2006 2016 2021 2026,2006 2016 2021 2026,,
+richmondhill,Richmond Hill,ON,35535,Toronto,2006 2016 2021 2026,2006 2016 2021 2026,,
 rimouski,Rimouski,QC,24404,Rimouski,2006 2016 2021 2026,2006 2016 2021 2026,,
 saguenay,Saguenay,QC,24408,Saguenay,2006 2016 2021 2026,2006 2016 2021 2026,,
 saintjohn,Saint John,NB,13310,Saint John,2006 2016 2021 2026,2006 2016 2021 2026,,
@@ -57,14 +63,17 @@ saultstemarie,Sault Ste. Marie,ON,35590,Sault Ste. Marie,2006 2016 2021 2026,200
 sherbrooke,Sherbrooke,QC,24433,Sherbrooke,2006 2016 2021 2026,2006 2016 2021 2026,,
 stcatharines,St. Catharines,ON,35539,St. Catharines - Niagara,2006 2016 2021 2026,2006 2016 2021 2026,,
 stjohns,St. John's,NL,10001,St. John's,2006 2016 2021 2026,2006 2016 2021 2026,,
+surrey,Surrey,BC,59933,Vancouver,2006 2016 2021 2026,2006 2016 2021 2026,,
 thunderbay,Thunder Bay,ON,35595,Thunder Bay,2006 2016 2021 2026,2006 2016 2021 2026,,
-toronto,Toronto,ON,35535,Toronto,2006 2016 2021 2026,2006 2016 2021 2026,,2026:7.38
+toronto,Toronto,ON,35535,Toronto,2006 2016 2021 2026,2006 2016 2021 2026,,
 troisrivieres,Trois-Rivières,QC,24442,Trois-Rivières,2006 2016 2021 2026,2006 2016 2021 2026,,
-vaughan,Vaughan,ON,35535,Toronto,2006 2016 2021 2026,2006 2016 2021 2026,2026:1.76,2026:7.38
+vancouver,Vancouver,BC,59933,Vancouver,2006 2016 2021 2026,2006 2016 2021 2026,,
+vaughan,Vaughan,ON,35535,Toronto,2006 2016 2021 2026,2006 2016 2021 2026,2026:1.76,
 vernon,Vernon,BC,59918,Vernon,2006 2016 2021 2026,2006 2016 2021 2026,2006:1.45,
+victoria,Victoria,BC,59935,Victoria,2006 2016 2021 2026,2006 2016 2021 2026,,
 victoriaville,Victoriaville,QC,24440,Victoriaville,2006 2016 2021 2026,2006 2016 2021 2026,,
-waterloo,Waterloo,ON,35541,Kitchener - Cambridge - Waterloo,2006 2016 2021 2026,2006 2016 2021 2026,2026:1.70,2026:3.31
+waterloo,Waterloo,ON,35541,Kitchener - Cambridge - Waterloo,2006 2016 2021 2026,2006 2016 2021 2026,,
 whitehorse,Whitehorse,YT,60990,Whitehorse,2006 2016 2021 2026,2006 2016 2021 2026,,
 windsor,Windsor,ON,35559,Windsor,2006 2016 2021 2026,2006 2016 2021 2026,,
-winnipeg,Winnipeg,MB,46602,Winnipeg,2006 2016 2021 2026,2006 2016 2021 2026,2026:2.45,
+winnipeg,Winnipeg,MB,46602,Winnipeg,2006 2016 2021 2026,2006 2016 2021 2026,,
 woodbuffalo,Wood Buffalo,AB,48860,Wood Buffalo,2006 2016 2021 2026,2006 2016 2021 2026,2006:1.52,

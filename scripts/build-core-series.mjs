@@ -77,19 +77,25 @@ const REGION_OF = {
 	Kitchener: '35541',
 	Cambridge: '35541',
 	Waterloo: '35541',
-	Ottawa: '35505',
-	Gatineau: '24505',
+	Ottawa: '505',
+	Gatineau: '505',
 	Laval: '24462',
 	Longueuil: '24462',
 	Belleville: '35522',
-	'St. Catharines': '35539'
+	'St. Catharines': '35539',
+	Abbotsford: '59932',
+	Burnaby: '59933',
+	Richmond: '59933',
+	Surrey: '59933'
 };
 
-// Region names as shown. Ottawa–Gatineau is two rows, one for each side of the river.
-const REGION_NAMES = {
-	35505: 'Ottawa - Gatineau (Ontario part)',
-	24505: 'Ottawa - Gatineau (Quebec part)'
-};
+// A downtown's province is the first two digits of its region's id, except for
+// the two that share Ottawa - Gatineau (id 505), which sit on either side of the river.
+const PROVINCE_OF = { Ottawa: 'ON', Gatineau: 'QC' };
+
+// Region names as shown, where the source name needs changing. Ottawa–Gatineau
+// is one region in the source, shared by both downtowns.
+const REGION_NAMES = {};
 
 // Downtown names that need more than underscores turned into spaces.
 const DOWNTOWN_NAMES = {
@@ -161,7 +167,7 @@ for (const row of downtownRows) {
 	downtowns.set(row.DTNAME, {
 		key: normalise(name),
 		name,
-		province: PROVINCES[regionKey.slice(0, 2)] ?? '',
+		province: PROVINCE_OF[name] ?? PROVINCES[regionKey.slice(0, 2)] ?? '',
 		cma_key: regionKey,
 		cma_name: regions.get(regionKey).name
 	});

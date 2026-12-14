@@ -716,9 +716,13 @@ others <- setdiff(which(scored), train)
 predicted_pct <- c(held_out, y_mean + pls_predict(full_model, centre_on(others, train), best_k))
 rows_scored <- c(train, others)
 
+# The model is a straight-line fit, so a downtown more extreme than any it learned
+# from can score past the ends of the scale (Vaughan comes out above 100). The raw
+# output is kept as model_score; predicted_percentile is held between 0 and 100.
 growth_scores <- tibble(
   key = cities$key[rows_scored],
-  predicted_percentile = predicted_pct,
+  model_score = predicted_pct,
+  predicted_percentile = pmin(100, pmax(0, predicted_pct)),
   actual_growth_pct = growth[rows_scored],
   actual_percentile = pct[match(rows_scored, train)],
   predicted_without_seeing_growth = TRUE,

@@ -76,6 +76,7 @@
 				key: p.city.key,
 				city: p.city,
 				predicted: p.predicted,
+				score: p.score,
 				actual: p.actual,
 				cx: sx(p.predicted),
 				cy: hasActual
@@ -209,6 +210,11 @@
 			<div class="tooltip-value">
 				Profile predicts the {ordinal(Math.round(hoveredDot.predicted))} percentile
 			</div>
+			{#if hoveredDot.score > 100 || hoveredDot.score < 0}
+				<div class="tooltip-compare">
+					Model score {Math.round(hoveredDot.score)}: more extreme than any downtown it learned from
+				</div>
+			{/if}
 			<div class="tooltip-value">
 				{#if hoveredDot.actual != null}
 					Actual growth {growthText(hoveredDot.actual)}, the {ordinal(
@@ -385,6 +391,12 @@
 	.tooltip-name {
 		font-weight: 700;
 		font-size: 0.8rem;
+	}
+
+	.tooltip-compare {
+		font-size: 0.7rem;
+		color: #5f8296;
+		font-weight: 600;
 	}
 
 	.tooltip-value {

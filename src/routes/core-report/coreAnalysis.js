@@ -378,12 +378,21 @@ export function growthModel(cities) {
 	const fullModel = plsFit(trained.map(fullRow), percentile.map((v) => v - avg), best.count);
 	const heldOut = new Map(trained.map((c, i) => [c, best.predicted[i]]));
 
-	const points = scored.map((c) => ({
-		city: cities[c],
-		predicted: heldOut.get(c) ?? avg + plsPredict(fullModel, fullRow(c), best.count),
-		actual: growthOf(cities[c]),
-		heldOut: heldOut.has(c)
-	}));
+	// The model is a straight-line fit, so a downtown whose profile is more extreme
+	// than any it learned from can score past the ends of the scale (Vaughan's
+	// comes out above the 100th percentile). `score` is that raw output; `predicted`
+	// is the percentile it stands for, kept between 0 and 100. The fit statistics
+	// above use the raw scores.
+	const points = scored.map((c) => {
+		const score = heldOut.get(c) ?? avg + plsPredict(fullModel, fullRow(c), best.count);
+		return {
+			city: cities[c],
+			score,
+			predicted: Math.min(100, Math.max(0, score)),
+			actual: growthOf(cities[c]),
+			heldOut: heldOut.has(c)
+		};
+	});
 
 	// What the prediction leans on: the change in predicted percentile for a
 	// one-standard-deviation rise in the measure, and how often its direction

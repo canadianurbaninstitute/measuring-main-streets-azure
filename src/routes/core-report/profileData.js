@@ -100,18 +100,23 @@ const segments = (items, colours = PALETTE) =>
 // ---- Chapters ---------------------------------------------------------------
 
 const age = (...labels) => sum(...labels.map((l) => read('Age', l)));
-const agePair = (a, b) => age(`Age ${a} to ${a + 4}`, `Age ${b} to ${b + 4}`);
-// Children are the share this chapter picks out, so they get the accent colour.
+// Census age bands are five years wide; the chart groups them into ten-year bands
+// from 15 on, so every band is the same width and 25 to 34 matches the "Aged 25
+// to 34" tile. Children are picked out first, in the accent colour, and 65 and
+// over is the open-ended last band.
+const ageSpan = (from, to) =>
+	age(...Array.from({ length: (to - from + 1) / 5 }, (_, i) => `Age ${from + 5 * i} to ${from + 5 * i + 4}`));
 const CHILDREN = '#f45d01';
-const TEENS = '#f9b27a';
 const SENIORS = '#db3069';
-const seniors = age('Age 65 to 69', 'Age 70 to 74', 'Age 75 to 79', 'Age 80 to 84', 'Age 85 and Over');
+const AGE_COLOURS = ['#f9b27a', '#8fdfff', '#00adf2', '#2a5cac', '#8a4285'];
 const ageBands = [
-	['20s', agePair(20, 25)],
-	['30s', agePair(30, 35)],
-	['40s', agePair(40, 45)],
-	['50 to 64', age('Age 50 to 54', 'Age 55 to 59', 'Age 60 to 64')]
+	['15 to 24', ageSpan(15, 24)],
+	['25 to 34', ageSpan(25, 34)],
+	['35 to 44', ageSpan(35, 44)],
+	['45 to 54', ageSpan(45, 54)],
+	['55 to 64', ageSpan(55, 64)]
 ];
+const seniors = age('Age 65 to 69', 'Age 70 to 74', 'Age 75 to 79', 'Age 80 to 84', 'Age 85 and Over');
 
 const household = (label) => read('Household Size', label);
 const built = (label) => read('Dwelling Construction', label);
@@ -162,8 +167,7 @@ export const CHAPTERS = [
 				title: 'Age of residents',
 				segments: [
 					{ label: 'Children under 15', get: metric('children'), color: CHILDREN },
-					{ label: '15 to 19', get: age('Age 15 to 19'), color: TEENS },
-					...segments(ageBands, ORDERED),
+					...segments(ageBands, AGE_COLOURS),
 					{ label: '65 and over', get: seniors, color: SENIORS }
 				]
 			},

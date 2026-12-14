@@ -429,22 +429,22 @@
 	}
 
 	.edge {
-		stroke: var(--core-line);
+		stroke: rgba(207, 227, 238, 0.35);
 		stroke-width: 1;
-		opacity: 0.7;
 	}
 
+	/* The axes through the box: light enough to read against the dark surface. */
 	.guide {
-		stroke: var(--core-line);
-		stroke-width: 1;
-		stroke-dasharray: 3 4;
+		stroke: rgba(207, 227, 238, 0.6);
+		stroke-width: 1.5;
+		stroke-dasharray: 6 4;
 	}
 
 	.axis-name {
-		font-size: 0.62rem;
+		font-size: 0.7rem;
 		font-weight: 700;
 		letter-spacing: 0.04em;
-		fill: var(--core-text-muted);
+		fill: var(--core-text-soft);
 		pointer-events: none;
 	}
 
