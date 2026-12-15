@@ -164,9 +164,13 @@
 	let mapFitKey = $state('all');
 	const mapFit = $derived(mapFits.find((fit) => fit.key === mapFitKey) ?? mapFits[0]);
 	const mapShown = $derived(new Set(mapFit.cities.map((city) => city.key)));
+	// A group with too few downtowns to fit a map stays on the list, greyed out, so
+	// it cannot be picked and swap the map for a note.
 	const mapFitOptions = mapFits.map(({ key, label, cities, map }) => ({
 		key,
-		label: map ? label : `${label} (${cities.length})`
+		label: map ? label : `${label} (${cities.length})`,
+		disabled: !map,
+		title: map ? undefined : `Only ${cities.length} downtowns: a map needs at least ${MIN_FIT}`
 	}));
 	// `profile` (every downtown) is also what each downtown's own page places it on.
 	const profile = mapFits[0].map;

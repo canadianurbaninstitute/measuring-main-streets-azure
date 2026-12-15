@@ -102,14 +102,23 @@ export function growthLinks(table) {
  * units that are comparable between measures.
  */
 function zScores(rows) {
-	return rows.map(({ measure, values }) => {
-		const scale = SCALES[measure.scale] ?? SCALES.lin;
-		const t = values.map((v) => (v == null ? null : scale.to(v)));
-		const present = t.filter((v) => v != null);
-		const mean = present.reduce((a, b) => a + b, 0) / present.length;
-		const sd = Math.sqrt(present.reduce((a, b) => a + (b - mean) ** 2, 0) / present.length);
-		return t.map((v) => (v == null ? null : sd === 0 ? 0 : Math.max(-3, Math.min(3, (v - mean) / sd))));
+	return rows.map((row) => {
+		const standardise = standardiser(row);
+		return row.values.map((v) => (v == null ? null : standardise(v)));
 	});
+}
+
+/**
+ * The function that puts one measure's raw values on its z-score scale, fixed
+ * by the downtowns' own values. Anything else measured the same way, such as a
+ * downtown's region, can then be placed on the same scale.
+ */
+function standardiser({ measure, values }) {
+	const scale = SCALES[measure.scale] ?? SCALES.lin;
+	const t = values.filter((v) => v != null).map((v) => scale.to(v));
+	const mean = t.reduce((a, b) => a + b, 0) / t.length;
+	const sd = Math.sqrt(t.reduce((a, b) => a + (b - mean) ** 2, 0) / t.length);
+	return (v) => (sd === 0 ? 0 : Math.max(-3, Math.min(3, (scale.to(v) - mean) / sd)));
 }
 
 /**
@@ -200,6 +209,9 @@ function topEigen(matrix, count = 2) {
  * A third axis (smaller, at right angles to both) is returned for the 3D view;
  * the flat map and the closest-match ranking use the first two only.
  *
+ * Each downtown's region is placed on the same axes (`regions`), scaled the way
+ * the downtowns are, without taking part in the fit.
+ *
  * Downtowns missing more than 20% of the measures are left off; a gap in a
  * kept one counts as typical (z = 0). Each axis returns the share of all the
  * variation it carries and its `loadings`: how strongly each measure pushes a
@@ -249,8 +261,40 @@ export function profileMap(cities, { minCities = MIN_PAIR } = {}) {
 		z: X[i].reduce((sum, v, m) => sum + v * axes[2].vector[m], 0)
 	}));
 
+	// Regions are not part of the fit: each is placed on the downtowns' axes with
+	// the downtowns' own scaling, so the axes keep their meaning and a region's
+	// position says how it compares with the downtowns. One point per region, even
+	// where several downtowns share it; regions missing too many measures are left off.
+	const standardisers = rows.map(standardiser);
+	const regionByKey = new Map();
+	for (const city of cities) {
+		if (!city.cmaKey) continue;
+		const known = regionByKey.get(city.cmaKey);
+		if (known) {
+			known.cityKeys.push(city.key);
+			continue;
+		}
+		const z = rows.map(({ measure }, m) => {
+			const v = measure.get(city.now.cma);
+			return v != null && Number.isFinite(v) ? standardisers[m](v) : null;
+		});
+		if (z.filter((v) => v != null).length < needed) continue;
+		const x = z.map((v, m) => (v == null ? 0 : v - means[m]));
+		const at = (axis) => x.reduce((sum, v, m) => sum + v * axes[axis].vector[m], 0);
+		regionByKey.set(city.cmaKey, {
+			key: `region-${city.cmaKey}`,
+			cmaKey: city.cmaKey,
+			name: city.cmaName ?? city.name,
+			cityKeys: [city.key],
+			x: at(0),
+			y: at(1),
+			z: at(2)
+		});
+	}
+
 	return {
 		points,
+		regions: [...regionByKey.values()],
 		axes: axes.map(({ share, loadings }) => ({ share, loadings })),
 		measures: rows.map((row) => row.measure),
 		n: kept.length,

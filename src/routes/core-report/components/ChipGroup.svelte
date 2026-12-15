@@ -4,7 +4,7 @@
 	/**
 	 * Props:
 	 *   label    - optional eyebrow rendered before the pills
-	 *   options  - array of { key, label }
+	 *   options  - array of { key, label, disabled?, title? }: a disabled option cannot be picked
 	 *   selected - bindable key of the active option
 	 *   accent   - CSS colour used for the active pill
 	 */
@@ -27,6 +27,8 @@
 			class:is-active={option.key === selected}
 			style:background={option.key === selected ? accent : 'transparent'}
 			aria-pressed={option.key === selected}
+			disabled={option.disabled}
+			title={option.title}
 			onclick={() => (selected = option.key)}
 		>
 			{option.label}
@@ -62,8 +64,13 @@
 		transition: 0.18s;
 	}
 
-	.chip:hover {
+	.chip:hover:not(:disabled) {
 		color: #fff;
+	}
+
+	.chip:disabled {
+		opacity: 0.4;
+		cursor: not-allowed;
 	}
 
 	.chip.is-active {

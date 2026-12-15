@@ -5,7 +5,7 @@
      colours of the flat map. Distances are drawn on one scale for all three axes. -->
 
 <script>
-	import { STAR_POINTS, format, groupColor, population } from '../coreMetrics.js';
+	import { BASE_YEAR, REGION_GROWTH_OF, STAR_POINTS, format, groupColor, population, regionColor } from '../coreMetrics.js';
 
 	/**
 	 * Props:
@@ -22,11 +22,13 @@
 		grouping,
 		featured = new Set(),
 		labelStars = true,
+		showRegions = false,
 		selectedCity = $bindable(null)
 	} = $props();
 
 	let width = $state(900);
 	let hovered = $state(null);
+	let hoveredRegion = $state(null);
 	const height = $derived(width < 640 ? 380 : 500);
 
 	// The camera: degrees. yaw turns the box about its vertical axis; pitch tips it
@@ -134,8 +136,10 @@
 
 	// All three axes share one scale, centred on the middle of each range.
 	const frame = $derived.by(() => {
+		// Regions sit partly outside the downtown cloud, so the box stretches to take them in.
+		const regions = showRegions ? (map.regions ?? []) : [];
 		const range = (key) => {
-			const values = map.points.map((p) => p[key]);
+			const values = [...map.points, ...regions].map((p) => p[key]);
 			return [Math.min(...values), Math.max(...values)];
 		};
 		const [x0, x1] = range('x');
@@ -238,11 +242,52 @@
 			})
 			.sort((a, b) => a.depth - b.depth);
 
-		return { edges, floor, axes, dots };
+		// Regions: hollow circles on the downtowns' axes, a little smaller than a downtown dot.
+		const regionDots = (showRegions ? (map.regions ?? []) : [])
+			.map((r) => {
+				const at = [(r.x - centre[0]) * k, (r.y - centre[1]) * k, (r.z - centre[2]) * k];
+				const { sx, sy, depth, f } = project(at);
+				const near = 0.5 + 0.5 * ((depth + 1.4) / 2.8);
+				const on = r.cityKeys.some((key) => shown.has(key));
+				return {
+					key: r.key,
+					name: r.name,
+					cityKeys: r.cityKeys,
+					color: regionColor(grouping, r.cmaKey),
+					growth: REGION_GROWTH_OF.get(r.cmaKey) ?? null,
+					cx: sx,
+					cy: sy,
+					depth,
+					radius: 6 * f * 0.9,
+					opacity: on ? Math.min(1, near + 0.15) : 0.25
+				};
+			})
+			.sort((a, b) => a.depth - b.depth);
+
+		return { edges, floor, axes, dots, regionDots };
 	});
 
 	const hoveredDot = $derived(scene.dots.find((d) => d.key === hovered) ?? null);
 	const selectedDot = $derived(scene.dots.find((d) => d.key === selectedCity) ?? null);
+	const hoveredRegionDot = $derived(scene.regionDots.find((r) => r.key === hoveredRegion) ?? null);
+	const regionOf = (cityKey) => scene.regionDots.find((r) => r.cityKeys.includes(cityKey)) ?? null;
+	const regionNames = (region) => {
+		const names = region.cityKeys.map((key) => scene.dots.find((d) => d.key === key)?.city.name).filter(Boolean);
+		return names.length > 4 ? `${names.slice(0, 4).join(', ')} and ${names.length - 4} more` : names.join(', ');
+	};
+
+	// Lines from a region to its downtowns: those of the region under the pointer, or
+	// the region of the downtown being hovered or followed.
+	const links = $derived.by(() => {
+		const focus = hovered ?? selectedCity;
+		const region = hoveredRegionDot ?? (focus ? regionOf(focus) : null);
+		if (!region) return [];
+		const keys = hoveredRegionDot ? region.cityKeys : [focus];
+		return keys
+			.map((key) => scene.dots.find((d) => d.key === key))
+			.filter((d) => d && (d.shown || d.key === selectedCity))
+			.map((d) => ({ key: d.key, x1: region.cx, y1: region.cy, x2: d.cx, y2: d.cy }));
+	});
 	const labelAllStars = $derived(
 		labelStars && scene.dots.filter((d) => d.shown && d.featured).length <= 30
 	);
@@ -293,6 +338,32 @@
 			/>
 			<circle class="foot" cx={selectedDot.foot.sx} cy={selectedDot.foot.sy} r="3" />
 		{/if}
+
+		{#each links as link (link.key)}
+			<line x1={link.x1} y1={link.y1} x2={link.x2} y2={link.y2} class="link" />
+		{/each}
+
+		<!-- Regions are drawn under the downtown dots, so a downtown on top of one stays clickable. -->
+		{#each scene.regionDots as region (region.key)}
+			{@const active = region.cityKeys.includes(selectedCity)}
+			<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+			<circle
+				cx={region.cx}
+				cy={region.cy}
+				r={region.radius}
+				class="region"
+				class:is-active={active}
+				style:--region={region.color}
+				opacity={region.opacity}
+				role="img"
+				tabindex="0"
+				aria-label="{region.name} region"
+				onmouseenter={() => (hoveredRegion = region.key)}
+				onmouseleave={() => (hoveredRegion = null)}
+				onfocus={() => (hoveredRegion = region.key)}
+				onblur={() => (hoveredRegion = null)}
+			/>
+		{/each}
 
 		{#each scene.dots as dot (dot.key)}
 			{@const active = dot.key === selectedCity}
@@ -354,7 +425,18 @@
 		{/each}
 	</svg>
 
-	{#if hoveredDot}
+	{#if hoveredRegionDot}
+		<div class="tooltip" style:left="{hoveredRegionDot.cx}px" style:top="{hoveredRegionDot.cy}px">
+			<div class="tooltip-name">{hoveredRegionDot.name} region</div>
+			<div class="tooltip-value">
+				Region of {hoveredRegionDot.cityKeys.length === 1 ? 'downtown' : `${hoveredRegionDot.cityKeys.length} downtowns:`}
+				{regionNames(hoveredRegionDot)}
+			</div>
+			{#if hoveredRegionDot.growth != null}
+				<div class="tooltip-value">Region growth since {BASE_YEAR}: {format(hoveredRegionDot.growth, 'change')}</div>
+			{/if}
+		</div>
+	{:else if hoveredDot}
 		<div class="tooltip" style:left="{hoveredDot.cx}px" style:top="{hoveredDot.cy}px">
 			<div class="tooltip-name">{hoveredDot.city.name}, {hoveredDot.city.province}</div>
 			<div class="tooltip-value">
@@ -445,6 +527,31 @@
 		font-weight: 700;
 		letter-spacing: 0.04em;
 		fill: var(--core-text-soft);
+		pointer-events: none;
+	}
+
+	/* A region takes its own growth colour (--region), lightly: a pale fill and a
+	   firmer outline of the same colour. With no growth colour it is a neutral tone. */
+	.region {
+		fill: color-mix(in srgb, var(--region, #cfe3ee) 28%, transparent);
+		stroke: color-mix(in srgb, var(--region, #cfe3ee) 85%, transparent);
+		stroke-width: 1.75;
+		cursor: help;
+	}
+
+	.region:hover,
+	.region:focus-visible,
+	.region.is-active {
+		fill: color-mix(in srgb, var(--region, #cfe3ee) 55%, transparent);
+		stroke: #fff;
+		stroke-width: 2.5;
+		outline: none;
+	}
+
+	.link {
+		stroke: rgba(255, 255, 255, 0.7);
+		stroke-width: 1.25;
+		stroke-dasharray: 4 3;
 		pointer-events: none;
 	}
 

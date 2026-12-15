@@ -4,10 +4,21 @@
      distance means "less alike". The axes carry no units; what each one stands
      for is read from the measures that push downtowns along it. The map is fitted
      once on every downtown, so a downtown keeps its place whichever are on show;
-     the ones off show are drawn faint for context. -->
+     the ones off show are drawn faint for context. Regions are placed on the same
+     axes as hollow circles, without taking part in the fit. -->
 
 <script>
-	import { GROWTH_OF, STAR_POINTS, format, groupColor, population, spearman } from '../coreMetrics.js';
+	import {
+		BASE_YEAR,
+		GROWTH_OF,
+		REGION_GROWTH_OF,
+		STAR_POINTS,
+		format,
+		groupColor,
+		population,
+		regionColor,
+		spearman
+	} from '../coreMetrics.js';
 	import ChipGroup from './ChipGroup.svelte';
 	import SimilarityMap3D from './SimilarityMap3D.svelte';
 
@@ -31,6 +42,11 @@
 		selectedCity = $bindable(null)
 	} = $props();
 
+	// Regions are drawn as hollow circles on the downtowns' axes.
+	let regionsKey = $state('on');
+	const showRegions = $derived(regionsKey === 'on');
+	let hoveredRegion = $state(null);
+
 	// Flat (two axes) or 3D (a third, smaller axis too).
 	let view = $state('2d');
 	const is3d = $derived(view === '3d');
@@ -44,8 +60,10 @@
 
 	// One scale for both axes, so distances on the page mean the same either way.
 	const layout = $derived.by(() => {
-		const xs = map.points.map((p) => p.x);
-		const ys = map.points.map((p) => p.y);
+		// Regions sit partly outside the downtown cloud, so the scale stretches to take them in.
+		const regions = showRegions ? (map.regions ?? []) : [];
+		const xs = [...map.points, ...regions].map((p) => p.x);
+		const ys = [...map.points, ...regions].map((p) => p.y);
 		const [x0, x1] = [Math.min(...xs), Math.max(...xs)];
 		const [y0, y1] = [Math.min(...ys), Math.max(...ys)];
 		const scale = Math.min((width - PAD * 2) / (x1 - x0), (height - PAD * 2) / (y1 - y0));
@@ -65,7 +83,17 @@
 			shown: shown.has(p.city.key),
 			featured: featured.has(p.city.key)
 		}));
-		return { dots, zeroX: left + (0 - x0) * scale, zeroY: top + (y1 - 0) * scale };
+		const regionDots = regions.map((r) => ({
+			key: r.key,
+			name: r.name,
+			cityKeys: r.cityKeys,
+			color: regionColor(grouping, r.cmaKey),
+			growth: REGION_GROWTH_OF.get(r.cmaKey) ?? null,
+			cx: left + (r.x - x0) * scale,
+			cy: top + (y1 - r.y) * scale,
+			shown: r.cityKeys.some((key) => shown.has(key))
+		}));
+		return { dots, regionDots, zeroX: left + (0 - x0) * scale, zeroY: top + (y1 - 0) * scale };
 	});
 
 	// Faint context first, then what is on show, the followed downtown last.
@@ -79,6 +107,25 @@
 	);
 
 	const hoveredDot = $derived(layout.dots.find((d) => d.key === hovered) ?? null);
+	const regionOf = (cityKey) => layout.regionDots.find((r) => r.cityKeys.includes(cityKey)) ?? null;
+	const hoveredRegionDot = $derived(layout.regionDots.find((r) => r.key === hoveredRegion) ?? null);
+
+	// Lines from a region to its downtowns: those of the region under the pointer, or
+	// the region of the downtown being hovered or followed.
+	const links = $derived.by(() => {
+		const focus = hovered ?? selectedCity;
+		const region = hoveredRegionDot ?? (focus ? regionOf(focus) : null);
+		if (!region) return [];
+		const keys = hoveredRegionDot ? region.cityKeys : [focus];
+		return keys
+			.map((key) => layout.dots.find((d) => d.key === key))
+			.filter((d) => d && (d.shown || d.key === selectedCity))
+			.map((d) => ({ key: d.key, x1: region.cx, y1: region.cy, x2: d.cx, y2: d.cy }));
+	});
+	const regionNames = (region) => {
+		const names = region.cityKeys.map((key) => layout.dots.find((d) => d.key === key)?.city.name).filter(Boolean);
+		return names.length > 4 ? `${names.slice(0, 4).join(', ')} and ${names.length - 4} more` : names.join(', ');
+	};
 	// Names on every star would crowd the map; label them only while there are few.
 	const labelAllStars = $derived(
 		labelStars && layout.dots.filter((d) => d.shown && d.featured).length <= 30
@@ -122,15 +169,56 @@
 		bind:selected={view}
 		accent="var(--brandPurple, #8a4285)"
 	/>
+	<ChipGroup
+		label="Regions"
+		options={[
+			{ key: 'on', label: 'Show' },
+			{ key: 'off', label: 'Hide' }
+		]}
+		bind:selected={regionsKey}
+		accent="var(--brandPurple, #8a4285)"
+	/>
+	{#if showRegions}
+		<span class="region-key"
+			><i></i> Hollow circles are regions, placed on the same axes{#if grouping?.key === 'growth'}, coloured by the
+			region's own growth{/if}</span
+		>
+	{/if}
 </div>
 
 {#if is3d}
-	<SimilarityMap3D {map} {shown} {grouping} {featured} {labelStars} bind:selectedCity />
+	<SimilarityMap3D {map} {shown} {grouping} {featured} {labelStars} {showRegions} bind:selectedCity />
 {:else}
 <div class="map" bind:clientWidth={width} style:height="{height}px">
 	<svg {width} {height} role="group" aria-label="Map of downtown profiles">
 		<line x1={layout.zeroX} x2={layout.zeroX} y1="0" y2={height} class="guide" />
 		<line x1="0" x2={width} y1={layout.zeroY} y2={layout.zeroY} class="guide" />
+
+		{#each links as link (link.key)}
+			<line x1={link.x1} y1={link.y1} x2={link.x2} y2={link.y2} class="link" />
+		{/each}
+
+		<!-- Regions sit under the downtown dots, so a downtown on top of one stays clickable. -->
+		{#each layout.regionDots as region (region.key)}
+			{@const active = region.cityKeys.includes(selectedCity)}
+			<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+			<circle
+				cx={region.cx}
+				cy={region.cy}
+				r="6"
+				class="region"
+				class:is-active={active}
+				style:--region={region.color}
+				opacity={region.shown ? 1 : 0.25}
+				role="img"
+				tabindex="0"
+				aria-label="{region.name} region"
+				onmouseenter={() => (hoveredRegion = region.key)}
+				onmouseleave={() => (hoveredRegion = null)}
+				onfocus={() => (hoveredRegion = region.key)}
+				onblur={() => (hoveredRegion = null)}
+			/>
+		{/each}
 
 		{#each ordered as dot (dot.key)}
 			{@const active = dot.key === selectedCity}
@@ -192,7 +280,18 @@
 		{/each}
 	</svg>
 
-	{#if hoveredDot}
+	{#if hoveredRegionDot}
+		<div class="tooltip" style:left="{hoveredRegionDot.cx}px" style:top="{hoveredRegionDot.cy}px">
+			<div class="tooltip-name">{hoveredRegionDot.name} region</div>
+			<div class="tooltip-value">
+				Region of {hoveredRegionDot.cityKeys.length === 1 ? 'downtown' : `${hoveredRegionDot.cityKeys.length} downtowns:`}
+				{regionNames(hoveredRegionDot)}
+			</div>
+			{#if hoveredRegionDot.growth != null}
+				<div class="tooltip-value">Region growth since {BASE_YEAR}: {format(hoveredRegionDot.growth, 'change')}</div>
+			{/if}
+		</div>
+	{:else if hoveredDot}
 		<div class="tooltip" style:left="{hoveredDot.cx}px" style:top="{hoveredDot.cy}px">
 			<div class="tooltip-name">{hoveredDot.city.name}, {hoveredDot.city.province}</div>
 			<div class="tooltip-value">
@@ -241,6 +340,14 @@
 		cannot show. Use the closest matches above for a precise comparison. The axes have no units, and
 		there are no groups drawn: any clusters you see are for you to judge.
 	</p>
+	{#if showRegions}
+		<p>
+			Each hollow circle is a region (the census metropolitan area around a downtown), placed on the
+			same axes{#if grouping?.key === 'growth'} and coloured by the region's own population growth since {BASE_YEAR}, in the same groups as the downtowns{/if}. Regions take no part in finding the axes, so the axes still describe how downtowns
+			differ from one another; a region's position says where it would sit among them. A region of
+			several downtowns is drawn once. Hover a region or a downtown to see the line between them.
+		</p>
+	{/if}
 	<p>
 		Growth is not used to build the map, but it lines up with it: across the {growthFit.n} downtowns
 		with a growth figure, growth has a rank correlation of {signed(growthFit.x)} with the horizontal
@@ -332,7 +439,51 @@
 	}
 
 	.view-row {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.5rem 1.5rem;
 		margin-bottom: 0.75rem;
+	}
+
+	.region-key {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.4rem;
+		font-size: 0.72rem;
+		color: var(--core-text-muted);
+	}
+
+	.region-key i {
+		width: 0.7rem;
+		height: 0.7rem;
+		border: 1.75px solid rgba(207, 227, 238, 0.9);
+		border-radius: 50%;
+	}
+
+	/* A region takes its own growth colour (--region), lightly: a pale fill and a
+	   firmer outline of the same colour. With no growth colour it is a neutral tone. */
+	.region {
+		fill: color-mix(in srgb, var(--region, #cfe3ee) 28%, transparent);
+		stroke: color-mix(in srgb, var(--region, #cfe3ee) 85%, transparent);
+		stroke-width: 1.75;
+		cursor: help;
+	}
+
+	.region:hover,
+	.region:focus-visible,
+	.region.is-active {
+		fill: color-mix(in srgb, var(--region, #cfe3ee) 55%, transparent);
+		stroke: #fff;
+		stroke-width: 2.5;
+		outline: none;
+	}
+
+	.link {
+		stroke: rgba(255, 255, 255, 0.7);
+		stroke-width: 1.25;
+		stroke-dasharray: 4 3;
+		pointer-events: none;
 	}
 
 	.axes {

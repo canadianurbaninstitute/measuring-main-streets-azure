@@ -140,7 +140,7 @@ export const SCOPES = [
 // Growth is the change in downtown residents between the first census with
 // usable downtown figures and the latest. A downtown whose earliest census
 // areas spilled past its boundary has no first figure, so no growth.
-const BASE_YEAR = CENSUS_YEARS[0];
+export const BASE_YEAR = CENSUS_YEARS[0];
 
 export const growth = count('Growth', 'Population growth');
 
@@ -177,10 +177,36 @@ export const GROWTH_LEGEND = [
 	{ key: 'unknown', label: 'No growth figure', range: '', color: FALLBACK_COLOR }
 ];
 
+const growthGroupOfValue = (growth) =>
+	growth == null ? 'unknown' : GROWTH_LEGEND[GROWTH_BREAKS.filter((b) => growth >= b).length].key;
+
 function growthGroupOf(city) {
-	const growth = GROWTH_OF[city.key];
-	if (growth == null) return 'unknown';
-	return GROWTH_LEGEND[GROWTH_BREAKS.filter((b) => growth >= b).length].key;
+	return growthGroupOfValue(GROWTH_OF[city.key]);
+}
+
+/**
+ * Population change in each region (by region key), first census to latest, in
+ * percent: the same measure as a downtown's growth, so the same colours apply.
+ * A region without figures for both years has none.
+ */
+export const REGION_GROWTH_OF = new Map();
+for (const city of CITIES) {
+	if (!city.cmaKey || REGION_GROWTH_OF.has(city.cmaKey)) continue;
+	const before = population(city.cma[BASE_YEAR]);
+	const after = population(city.cma[LATEST_YEAR]);
+	const usable = city.cmaYears.includes(BASE_YEAR) && city.cmaYears.includes(LATEST_YEAR) && before > 0 && after != null;
+	REGION_GROWTH_OF.set(city.cmaKey, usable ? (after / before - 1) * 100 : null);
+}
+
+/**
+ * The colour of a region's dot under a grouping, and its growth. Regions have
+ * no size group, so only the growth grouping colours them; under any other the
+ * colour is null and they are drawn in a neutral tone.
+ */
+export function regionColor(grouping, cmaKey) {
+	if (grouping?.key !== 'growth') return null;
+	const key = growthGroupOfValue(REGION_GROWTH_OF.get(cmaKey));
+	return GROWTH_LEGEND.find((g) => g.key === key)?.color ?? null;
 }
 
 /**
