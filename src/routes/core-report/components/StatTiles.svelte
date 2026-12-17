@@ -1,19 +1,23 @@
 <!-- A row of headline figures for a chapter: the core's value large, the
      region's beneath it, and where the core falls among every downtown in the
      country (a percentile, with a marker on a 0 to 100 line). A tile whose core
-     value is missing is left out. -->
+     value is missing is left out. Where the measure has an earlier census to set
+     it against, the card also says how it has changed since. -->
 
 <script>
 	import { format } from '../coreMetrics.js';
+	import { CENSUS_YEARS } from '../coreCensus.js';
 
 	/**
 	 * Props:
-	 *   tiles  - [{ label, get, format, note? }]
+	 *   tiles  - [{ label, get, format, note?, change? }]: change: false leaves out the change line
 	 *   core   - the downtown's census profile
 	 *   region - its region's census profile
+	 *   city   - the downtown, for its earlier census profiles
+	 *   year   - the year the core and region profiles are from
 	 *   peers  - every downtown's census profile, to place the core among
 	 */
-	let { tiles = [], core, region, peers = [] } = $props();
+	let { tiles = [], core, region, city = null, year = null, peers = [] } = $props();
 
 	const shown = $derived(tiles.filter((tile) => tile.get(core) != null));
 
@@ -28,6 +32,47 @@
 		return { pct: Math.round((100 * (below + equal / 2)) / all.length), n: all.length };
 	}
 
+	// How a measure changed from the first census that has it to the year shown, in
+	// the core and in its region: percentage points for a share, per cent for a
+	// count or an average. Null where it has no earlier census to compare with.
+	function change(tile) {
+		if (!city || tile.change === false || !['pct', 'int', 'money'].includes(tile.format)) return null;
+		const since = (profiles, years, now) => {
+			const usable = CENSUS_YEARS.filter((y) => years.includes(y) && y <= year && profiles[y] && tile.get(profiles[y]) != null);
+			if (usable.length < 2) return null;
+			const from = usable[0];
+			const before = tile.get(profiles[from]);
+			if (!(before > 0) && tile.format !== 'pct') return null;
+			return {
+				from,
+				to: usable.at(-1),
+				delta: tile.format === 'pct' ? now - before : (now / before - 1) * 100
+			};
+		};
+		const mine = tile.get(core);
+		if (mine == null || year == null) return null;
+		const coreChange = since(city.downtown, city.downtownYears, mine);
+		if (!coreChange) return null;
+		const theirs = tile.get(region);
+		// The region only counts when it is measured from the same census.
+		const regionChange = theirs == null ? null : since(city.cma, city.cmaYears, theirs);
+		return {
+			from: coreChange.from,
+			to: coreChange.to,
+			core: coreChange.delta,
+			region: regionChange?.from === coreChange.from ? regionChange.delta : null,
+			unit: tile.format === 'pct' ? ' pts' : '%',
+			nominal: tile.format === 'money',
+			caveat: tile.caveat ?? null
+		};
+	}
+
+	// A change that rounds to nothing has no sign: "0.0 pts", never "−0.0 pts".
+	const signed = (v, unit) => {
+		const text = Math.abs(v).toFixed(unit === '%' && Math.abs(v) >= 100 ? 0 : 1);
+		return `${Number(text) === 0 ? '' : v >= 0 ? '+' : '−'}${text}${unit}`;
+	};
+
 	const ordinal = (n) => {
 		const mod100 = n % 100;
 		if (mod100 >= 11 && mod100 <= 13) return `${n}th`;
@@ -39,12 +84,22 @@
 	{#each shown as tile (tile.label)}
 		{@const regional = tile.get(region)}
 		{@const rank = percentile(tile)}
+		{@const since = change(tile)}
 		<div class="tile">
 			<div class="label">{tile.label}</div>
 			<div class="core">{format(tile.get(core), tile.format)}</div>
 			<div class="region">
 				{#if regional != null}Region {format(regional, tile.format)}{:else}No region figure{/if}
 			</div>
+			{#if since}
+				<div
+					class="change"
+					title="Change from the {since.from} Census to {since.to}{since.nominal ? ', in each census’s own dollars (not adjusted for inflation)' : ''}{since.caveat ? '. ' + since.caveat : ''}"
+				>
+					Since {since.from}: <b>{signed(since.core, since.unit)}</b>{#if since.nominal}<span class="nominal">&nbsp;nominal</span>{/if}
+					{#if since.region != null}<span class="change-region">· region {signed(since.region, since.unit)}</span>{/if}
+				</div>
+			{/if}
 			{#if rank}
 				<div
 					class="national"
@@ -97,6 +152,23 @@
 		font-size: 0.72rem;
 		color: var(--core-text-muted);
 		font-variant-numeric: tabular-nums;
+	}
+
+	.change {
+		margin-top: 0.35rem;
+		font-size: 0.72rem;
+		color: var(--core-text-body);
+		font-variant-numeric: tabular-nums;
+	}
+
+	.change b {
+		color: var(--core-text-soft);
+		font-weight: 700;
+	}
+
+	.nominal,
+	.change-region {
+		color: var(--core-text-muted);
 	}
 
 	.national {

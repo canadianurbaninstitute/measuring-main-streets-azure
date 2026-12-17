@@ -130,6 +130,10 @@ const commute = (label) => read('Commute Mode', label);
 const dwelling = (label) => read('Dwelling Type', label);
 const occupation = (label) => read('Occupation', label);
 
+// Caveats the change line carries in its tooltip: the 2021 Census fell in the pandemic.
+const PANDEMIC_COMMUTE = 'The 2021 Census was taken in May 2021, during the COVID-19 pandemic, when many people worked from home.';
+const PANDEMIC_INCOME = 'The 2021 Census asked about income in 2020, the first year of the pandemic.';
+
 const commuteModes = [
 	['Car', commute('Car')],
 	['Transit', commute('Public Transit')],
@@ -151,11 +155,12 @@ export const CHAPTERS = [
 		color: '#db3069',
 		map: { label: 'Employment income', get: metric('income'), format: 'money' },
 		tiles: [
-			{ label: 'Population', get: read('Population', 'Population'), format: 'int' },
-			{ label: 'Population growth', get: metric('growth'), format: 'change', note: `Since ${CENSUS_YEARS[0]}` },
+			// Population and its growth are the change already; the growth tile shows it.
+			{ label: 'Population', get: read('Population', 'Population'), format: 'int', change: false },
+			{ label: 'Population growth', get: metric('growth'), format: 'change', note: `Since ${CENSUS_YEARS[0]}`, change: false },
 			{ label: 'Dwellings', get: read('Dwellings', 'Dwellings'), format: 'int' },
 			{ label: 'University degree', get: read('Education', 'University Degree'), format: 'pct', note: 'Share of adults' },
-			{ label: 'Employment income', get: metric('income'), format: 'money', note: 'Average, full-time full-year workers' },
+			{ label: 'Employment income', get: metric('income'), format: 'money', note: 'Average, full-time full-year workers', caveat: PANDEMIC_INCOME },
 			{ label: 'Children under 15', get: metric('children'), format: 'pct', note: 'Share of residents' },
 			{ label: 'Aged 25 to 34', get: metric('youngAdults'), format: 'pct' },
 			{ label: 'Moved in last 5 years', get: metric('movers'), format: 'pct' }
@@ -229,7 +234,8 @@ export const CHAPTERS = [
 			{ label: 'Renters', get: metric('rented'), format: 'pct', note: 'Share of households' },
 			{ label: 'Apartments', get: metric('apartments'), format: 'pct', note: 'Share of dwellings' },
 			{ label: 'One-person households', get: metric('onePerson'), format: 'pct' },
-			{ label: 'Built in last 10 years', get: metric('newbuild'), format: 'pct' },
+			// Each census counts a different ten years, so the shares do not compare.
+			{ label: 'Built in last 10 years', get: metric('newbuild'), format: 'pct', change: false },
 			{ label: 'Average rent', get: read('Shelter Cost', 'Average Monthly Rent'), format: 'money', note: 'Per month, renter households' },
 			{ label: 'Average home value', get: read('Shelter Cost', 'Average Dwelling Value'), format: 'money', note: 'Owner households' }
 		],
@@ -310,12 +316,15 @@ export const CHAPTERS = [
 		color: '#00adf2',
 		map: { label: 'Business & admin jobs', get: occupation('Business & admin'), format: 'pct' },
 		tiles: [
-			{ label: 'Employment income', get: metric('income'), format: 'money', note: 'Average, full-time full-year workers' },
-			{ label: 'Households under $40k', get: lowIncome, format: 'pct', note: 'Share of households, before tax' },
-			{ label: 'Households over $150k', get: highIncome, format: 'pct', note: 'Share of households, before tax' },
-			{ label: 'Full-time full-year earners', get: read('Employment Income', 'FTFY employment income recipients'), format: 'int' },
-			{ label: 'Business & admin', get: occupation('Business & admin'), format: 'pct', note: 'Share of workers' },
-			{ label: 'Sciences', get: occupation('Sciences'), format: 'pct', note: 'Share of workers' }
+			{ label: 'Employment income', get: metric('income'), format: 'money', note: 'Average, full-time full-year workers', caveat: PANDEMIC_INCOME },
+			// The income bands are not adjusted for inflation, so their shares do not compare across censuses.
+			{ label: 'Households under $40k', get: lowIncome, format: 'pct', note: 'Share of households, before tax', change: false },
+			{ label: 'Households over $150k', get: highIncome, format: 'pct', note: 'Share of households, before tax', change: false },
+			// The count is defined differently from census to census (+500% since 2006), so it does not compare.
+			{ label: 'Full-time full-year earners', get: read('Employment Income', 'FTFY employment income recipients'), format: 'int', change: false },
+			// Occupation groups were redefined in the 2021 Census, so earlier shares do not compare.
+			{ label: 'Business & admin', get: occupation('Business & admin'), format: 'pct', note: 'Share of workers', change: false },
+			{ label: 'Sciences', get: occupation('Sciences'), format: 'pct', note: 'Share of workers', change: false }
 		],
 		blocks: [
 			{
@@ -360,9 +369,9 @@ export const CHAPTERS = [
 		color: '#43b171',
 		map: { label: 'Car-free commuting', get: metric('carfree'), format: 'pct' },
 		tiles: [
-			{ label: 'Car-free commuting', get: metric('carfree'), format: 'pct', note: 'Transit, walking and cycling' },
-			{ label: 'Public transit', get: commute('Public Transit'), format: 'pct' },
-			{ label: 'Walk', get: commute('Walk'), format: 'pct' },
+			{ label: 'Car-free commuting', get: metric('carfree'), format: 'pct', note: 'Transit, walking and cycling', caveat: PANDEMIC_COMMUTE },
+			{ label: 'Public transit', get: commute('Public Transit'), format: 'pct', caveat: PANDEMIC_COMMUTE },
+			{ label: 'Walk', get: commute('Walk'), format: 'pct', caveat: PANDEMIC_COMMUTE },
 			{ label: 'Commute under 15 minutes', get: read('Commute Duration', 'Less than 15 minutes'), format: 'pct' }
 		],
 		blocks: [

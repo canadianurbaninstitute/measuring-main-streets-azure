@@ -28,8 +28,9 @@
 		onback = () => {}
 	} = $props();
 
-	const core = $derived(profilePair(city).core ?? {});
-	const region = $derived(profilePair(city).region ?? {});
+	const pair = $derived(profilePair(city));
+	const core = $derived(pair.core ?? {});
+	const region = $derived(pair.region ?? {});
 	const coreName = $derived(`${city.name} core`);
 	const regionName = $derived(`${city.cmaName} region`);
 
@@ -107,7 +108,7 @@
 						all {allCities.length} downtowns (higher figure, higher percentile)
 					</p>
 
-					<StatTiles tiles={ch.tiles} {core} {region} peers={allCities.map((c) => c.now.downtown)} />
+					<StatTiles tiles={ch.tiles} {core} {region} {city} year={pair.year} peers={allCities.map((c) => c.now.downtown)} />
 
 					{#each ch.blocks as block (block.key)}
 						{#if block.type === 'stack'}
